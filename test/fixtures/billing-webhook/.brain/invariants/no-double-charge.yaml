@@ -1,0 +1,7 @@
+id: no-double-charge
+scope:
+  - src/billing/**
+statement: The same webhook event id never charges twice.
+test:
+  command: ["node", "--test", "src/billing/webhook.test.ts"]
+severity: block

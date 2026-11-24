@@ -1,0 +1,5 @@
+{
+  "name": "billing-webhook",
+  "private": true,
+  "type": "module"
+}

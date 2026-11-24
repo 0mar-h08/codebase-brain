@@ -1,0 +1,20 @@
+language: typescript
+test:
+  command: ["node", "--test"]
+duplicate:
+  block_at: 0.9
+  ignore:
+    - "**/*.test.ts"
+    - "**/*.spec.ts"
+gate:
+  block:
+    - vague_intent
+    - undeclared_file
+    - duplicate_of
+    - intent_missing
+    - invariant_failed
+    - tests_not_run
+    - tests_failed
+scope:
+  deny:
+    - "src/auth/**"
