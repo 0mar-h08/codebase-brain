@@ -4,6 +4,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
 import { loadConfig, normalizePath } from "../config.js";
+import { normalizeFunction } from "../dupes/normalize.js";
+import { serializeTokens } from "../dupes/score.js";
 
 export interface BuildIndexOptions {
   rebuild?: boolean;
@@ -19,6 +21,8 @@ interface ExtractedFunction {
   name: string;
   exported: boolean;
   start_line: number;
+  norm_hash: string;
+  tokens: string;
 }
 
 interface EnclosingClass {
@@ -133,10 +137,13 @@ function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
             isTopLevel &&
             (hasModifier(node, ts.SyntaxKind.ExportKeyword) ||
               explicitlyExported.has(name));
+          const norm = normalizeFunction(node, sourceFile);
           results.push({
             name,
             exported,
             start_line: getStartLine(sourceFile, node),
+            norm_hash: norm.hash,
+            tokens: serializeTokens(norm.tokens),
           });
         }
         visit(node.body, undefined, false);
@@ -171,10 +178,13 @@ function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
           hasModifier(node, ts.SyntaxKind.PrivateKeyword) ||
           ts.isPrivateIdentifier(node.name);
         const exported = Boolean(enclosingClass?.exported && !isPrivate);
+        const norm = normalizeFunction(node, sourceFile);
         results.push({
           name: fullName,
           exported,
           start_line: getStartLine(sourceFile, node),
+          norm_hash: norm.hash,
+          tokens: serializeTokens(norm.tokens),
         });
         visit(node.body, undefined, false);
       }
@@ -195,10 +205,13 @@ function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
           hasModifier(node, ts.SyntaxKind.PrivateKeyword) ||
           ts.isPrivateIdentifier(node.name);
         const exported = Boolean(enclosingClass?.exported && !isPrivate);
+        const norm = normalizeFunction(node.initializer, sourceFile);
         results.push({
           name: fullName,
           exported,
           start_line: getStartLine(sourceFile, node),
+          norm_hash: norm.hash,
+          tokens: serializeTokens(norm.tokens),
         });
         visit(node.initializer.body, undefined, false);
         return;
@@ -222,10 +235,13 @@ function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
           const name = decl.name.text;
           const exported =
             isTopLevel && (stmtExported || explicitlyExported.has(name));
+          const norm = normalizeFunction(decl.initializer, sourceFile);
           results.push({
             name,
             exported,
             start_line: getStartLine(sourceFile, decl),
+            norm_hash: norm.hash,
+            tokens: serializeTokens(norm.tokens),
           });
           visit(decl.initializer.body, undefined, false);
         } else if (decl.initializer) {
@@ -241,10 +257,13 @@ function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
         (ts.isArrowFunction(node.expression) ||
           ts.isFunctionExpression(node.expression))
       ) {
+        const norm = normalizeFunction(node.expression, sourceFile);
         results.push({
           name: "default",
           exported: true,
           start_line: getStartLine(sourceFile, node),
+          norm_hash: norm.hash,
+          tokens: serializeTokens(norm.tokens),
         });
         visit(node.expression.body, undefined, false);
         return;
@@ -407,9 +426,19 @@ export function buildIndex(
     fs.rmSync(indexPath, { force: true });
   }
 
-  const db = new DatabaseSync(indexPath);
+  let db = new DatabaseSync(indexPath);
   try {
     initSchema(db);
+
+    const hasNullNormHash = db
+      .prepare("SELECT 1 FROM functions WHERE norm_hash IS NULL LIMIT 1")
+      .get();
+    if (hasNullNormHash !== undefined) {
+      db.close();
+      fs.rmSync(indexPath, { force: true });
+      db = new DatabaseSync(indexPath);
+      initSchema(db);
+    }
 
     const existingRows = db
       .prepare("SELECT path, content_hash FROM files ORDER BY path ASC")
@@ -461,7 +490,7 @@ export function buildIndex(
       "INSERT OR REPLACE INTO files (path, content_hash) VALUES (?, ?)",
     );
     const insertFunctionStmt = db.prepare(
-      "INSERT INTO functions (file, name, exported, start_line, norm_hash, tokens) VALUES (?, ?, ?, ?, NULL, NULL)",
+      "INSERT INTO functions (file, name, exported, start_line, norm_hash, tokens) VALUES (?, ?, ?, ?, ?, ?)",
     );
     const insertImportStmt = db.prepare(
       "INSERT OR IGNORE INTO imports (from_file, to_file) VALUES (?, ?)",
@@ -518,6 +547,8 @@ export function buildIndex(
             fn.name,
             fn.exported ? 1 : 0,
             fn.start_line,
+            fn.norm_hash,
+            fn.tokens,
           );
         }
 

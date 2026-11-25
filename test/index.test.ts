@@ -77,6 +77,32 @@ function dumpAllTables(repoDir: string): {
   }
 }
 
+function assertNormalizedAndPickMeta(
+  fns: Array<{
+    file: string;
+    name: string;
+    exported: boolean;
+    start_line: number;
+    norm_hash: string | null;
+    tokens: string | null;
+  }>,
+): Array<{ file: string; name: string; exported: boolean; start_line: number }> {
+  for (const fn of fns) {
+    assert.equal(typeof fn.norm_hash, "string");
+    assert.match(fn.norm_hash ?? "", /^[0-9a-f]{64}$/);
+    assert.equal(typeof fn.tokens, "string");
+    const pairs = JSON.parse(fn.tokens ?? "[]") as Array<[string, number]>;
+    assert.equal(Array.isArray(pairs), true);
+    assert.ok(pairs.length > 0);
+  }
+  return fns.map(({ file, name, exported, start_line }) => ({
+    file,
+    name,
+    exported,
+    start_line,
+  }));
+}
+
 describe("symbol and import index", () => {
   it("indexes the billing-webhook fixture with exact functions, exports, imports, and neighbors", () => {
     withFixtureCopy((dir) => {
@@ -84,27 +110,31 @@ describe("symbol and import index", () => {
       assert.deepEqual(counts, { indexed: 5, skipped: 0, removed: 0 });
       assert.equal(fs.existsSync(getIndexPath(dir)), true);
 
-      assert.deepEqual(functionsInFile(dir, "src/billing/retry.ts"), [
-        {
-          file: "src/billing/retry.ts",
-          name: "retry",
-          exported: true,
-          start_line: 1,
-          norm_hash: null,
-          tokens: null,
-        },
-      ]);
+      assert.deepEqual(
+        assertNormalizedAndPickMeta(
+          functionsInFile(dir, "src/billing/retry.ts"),
+        ),
+        [
+          {
+            file: "src/billing/retry.ts",
+            name: "retry",
+            exported: true,
+            start_line: 1,
+          },
+        ],
+      );
 
-      assert.deepEqual(exportsOfFile(dir, "src/billing/retry.ts"), [
-        {
-          file: "src/billing/retry.ts",
-          name: "retry",
-          exported: true,
-          start_line: 1,
-          norm_hash: null,
-          tokens: null,
-        },
-      ]);
+      assert.deepEqual(
+        assertNormalizedAndPickMeta(exportsOfFile(dir, "src/billing/retry.ts")),
+        [
+          {
+            file: "src/billing/retry.ts",
+            name: "retry",
+            exported: true,
+            start_line: 1,
+          },
+        ],
+      );
 
       assert.deepEqual(importsOf(dir, "src/billing/webhook.ts"), [
         "src/billing/charge.ts",
@@ -118,62 +148,48 @@ describe("symbol and import index", () => {
         "src/billing/webhook.test.ts",
       ]);
 
-      assert.deepEqual(allFunctions(dir), [
+      assert.deepEqual(assertNormalizedAndPickMeta(allFunctions(dir)), [
         {
           file: "src/auth/session.ts",
           name: "isSessionActive",
           exported: true,
           start_line: 7,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/charge.ts",
           name: "charge",
           exported: true,
           start_line: 9,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/charge.ts",
           name: "getCharges",
           exported: true,
           start_line: 22,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/charge.ts",
           name: "resetCharges",
           exported: true,
           start_line: 26,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/retry.ts",
           name: "retry",
           exported: true,
           start_line: 1,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/webhook.ts",
           name: "handleBillingWebhook",
           exported: true,
           start_line: 16,
-          norm_hash: null,
-          tokens: null,
         },
         {
           file: "src/billing/webhook.ts",
           name: "resetProcessedEvents",
           exported: true,
           start_line: 25,
-          norm_hash: null,
-          tokens: null,
         },
       ]);
     });
@@ -203,51 +219,49 @@ describe("symbol and import index", () => {
 
       assert.deepEqual(buildIndex(dir), { indexed: 1, skipped: 4, removed: 0 });
 
-      assert.deepEqual(functionsInFile(dir, "src/billing/retry.ts"), [
-        {
-          file: "src/billing/retry.ts",
-          name: "retry",
-          exported: true,
-          start_line: 1,
-          norm_hash: null,
-          tokens: null,
-        },
-        {
-          file: "src/billing/retry.ts",
-          name: "internalDelay",
-          exported: false,
-          start_line: 16,
-          norm_hash: null,
-          tokens: null,
-        },
-        {
-          file: "src/billing/retry.ts",
-          name: "RetryPolicy.nextDelay",
-          exported: true,
-          start_line: 21,
-          norm_hash: null,
-          tokens: null,
-        },
-      ]);
+      assert.deepEqual(
+        assertNormalizedAndPickMeta(
+          functionsInFile(dir, "src/billing/retry.ts"),
+        ),
+        [
+          {
+            file: "src/billing/retry.ts",
+            name: "retry",
+            exported: true,
+            start_line: 1,
+          },
+          {
+            file: "src/billing/retry.ts",
+            name: "internalDelay",
+            exported: false,
+            start_line: 16,
+          },
+          {
+            file: "src/billing/retry.ts",
+            name: "RetryPolicy.nextDelay",
+            exported: true,
+            start_line: 21,
+          },
+        ],
+      );
 
-      assert.deepEqual(exportsOfFile(dir, "src/billing/retry.ts"), [
-        {
-          file: "src/billing/retry.ts",
-          name: "retry",
-          exported: true,
-          start_line: 1,
-          norm_hash: null,
-          tokens: null,
-        },
-        {
-          file: "src/billing/retry.ts",
-          name: "RetryPolicy.nextDelay",
-          exported: true,
-          start_line: 21,
-          norm_hash: null,
-          tokens: null,
-        },
-      ]);
+      assert.deepEqual(
+        assertNormalizedAndPickMeta(exportsOfFile(dir, "src/billing/retry.ts")),
+        [
+          {
+            file: "src/billing/retry.ts",
+            name: "retry",
+            exported: true,
+            start_line: 1,
+          },
+          {
+            file: "src/billing/retry.ts",
+            name: "RetryPolicy.nextDelay",
+            exported: true,
+            start_line: 21,
+          },
+        ],
+      );
     });
   });
 
@@ -292,6 +306,13 @@ describe("symbol and import index", () => {
         removed: 1,
       });
       const incrementalDump = dumpAllTables(dir);
+      assert.ok(incrementalDump.functions.length > 0);
+      for (const row of incrementalDump.functions) {
+        assert.notEqual(row.norm_hash, null);
+        assert.match(row.norm_hash ?? "", /^[0-9a-f]{64}$/);
+        assert.notEqual(row.tokens, null);
+        assert.ok((row.tokens ?? "").length > 2);
+      }
 
       fs.rmSync(getIndexPath(dir));
       assert.equal(fs.existsSync(getIndexPath(dir)), false);
@@ -356,16 +377,19 @@ describe("symbol and import index", () => {
       const counts = buildIndex(dir);
       assert.deepEqual(counts, { indexed: 6, skipped: 0, removed: 0 });
 
-      assert.deepEqual(functionsInFile(dir, "src/billing/broken.ts"), [
-        {
-          file: "src/billing/broken.ts",
-          name: "brokenFn",
-          exported: true,
-          start_line: 4,
-          norm_hash: null,
-          tokens: null,
-        },
-      ]);
+      assert.deepEqual(
+        assertNormalizedAndPickMeta(
+          functionsInFile(dir, "src/billing/broken.ts"),
+        ),
+        [
+          {
+            file: "src/billing/broken.ts",
+            name: "brokenFn",
+            exported: true,
+            start_line: 4,
+          },
+        ],
+      );
       assert.deepEqual(importsOf(dir, "src/billing/broken.ts"), [
         "src/billing/charge.ts",
       ]);
