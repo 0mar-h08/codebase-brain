@@ -17,7 +17,7 @@ export interface BuildIndexResult {
   removed: number;
 }
 
-interface ExtractedFunction {
+export interface ExtractedFunction {
   name: string;
   exported: boolean;
   start_line: number;
@@ -97,7 +97,9 @@ function getPropertyNameText(
   return name.getText(sourceFile);
 }
 
-function extractFunctions(sourceFile: ts.SourceFile): ExtractedFunction[] {
+export function extractFunctions(
+  sourceFile: ts.SourceFile,
+): ExtractedFunction[] {
   const explicitlyExported = new Set<string>();
   for (const stmt of sourceFile.statements) {
     if (
