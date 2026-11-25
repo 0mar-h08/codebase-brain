@@ -123,6 +123,30 @@ describe("glob matching", () => {
     assert.equal(matchesGlob("src/ab.ts", "src/?.ts"), false);
     assert.equal(matchesGlob("src//.ts", "src/?.ts"), false);
   });
+
+  it("handles exact edge cases for **, *, ?, and literal dots", () => {
+    assert.equal(matchesGlob("src/auth/session.ts", "src/auth/**"), true);
+    assert.equal(matchesGlob("src/auth/a/b.ts", "src/auth/**"), true);
+    assert.equal(matchesGlob("src/authx/a.ts", "src/auth/**"), false);
+
+    assert.equal(matchesGlob("a.test.ts", "**/*.test.ts"), true);
+    assert.equal(matchesGlob("src/a/b.test.ts", "**/*.test.ts"), true);
+    assert.equal(matchesGlob("src/a/b.ts", "**/*.test.ts"), false);
+    assert.equal(matchesGlob("a.test.tsx", "**/*.test.ts"), false);
+
+    assert.equal(matchesGlob("src/billing/retry.ts", "src/billing/*.ts"), true);
+    assert.equal(
+      matchesGlob("src/billing/x/retry.ts", "src/billing/*.ts"),
+      false,
+    );
+
+    assert.equal(matchesGlob("ab.ts", "a?.ts"), true);
+    assert.equal(matchesGlob("a.ts", "a?.ts"), false);
+    assert.equal(matchesGlob("abc.ts", "a?.ts"), false);
+
+    assert.equal(matchesGlob("a.ts", "a.ts"), true);
+    assert.equal(matchesGlob("axts", "a.ts"), false);
+  });
 });
 
 describe("duplicate normalization and scoring", () => {
@@ -442,6 +466,123 @@ describe("duplicate normalization and scoring", () => {
         assert.match(fn.norm_hash ?? "", /^[0-9a-f]{64}$/);
         assert.ok((fn.tokens ?? "").length > 2);
       }
+    });
+  });
+
+  it("flags a renamed copy appended to the same file via overlap while excluding the candidate's own (file, name)", () => {
+    withFixtureCopy((dir) => {
+      buildIndex(dir);
+      const headIndexed: DuplicateFunctionInfo[] = allFunctions(dir).map(
+        (fn) => ({
+          file: fn.file,
+          name: fn.name,
+          hash: fn.norm_hash ?? "",
+          tokens: deserializeTokens(fn.tokens ?? "[]"),
+        }),
+      );
+
+      const retryPath = path.join(dir, "src", "billing", "retry.ts");
+      fs.appendFileSync(
+        retryPath,
+        [
+          "",
+          "export async function retryAgain<T>(",
+          "  fn: () => Promise<T>,",
+          "  limit = 5,",
+          "): Promise<T> {",
+          "  let err: unknown;",
+          "  for (let i = 1; i <= limit; i += 1) {",
+          "    try {",
+          "      return await fn();",
+          "    } catch (caught) {",
+          "      err = caught;",
+          "    }",
+          "  }",
+          "  throw err;",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      buildIndex(dir);
+      const updatedIndexed: DuplicateFunctionInfo[] = allFunctions(dir).map(
+        (fn) => ({
+          file: fn.file,
+          name: fn.name,
+          hash: fn.norm_hash ?? "",
+          tokens: deserializeTokens(fn.tokens ?? "[]"),
+        }),
+      );
+
+      const retryAgain = updatedIndexed.find(
+        (fn) => fn.file === "src/billing/retry.ts" && fn.name === "retryAgain",
+      );
+      const originalRetry = headIndexed.find(
+        (fn) => fn.file === "src/billing/retry.ts" && fn.name === "retry",
+      );
+      assert.ok(retryAgain && originalRetry);
+
+      // (a) Same-file renamed copy is flagged with reason "overlap" and score 1
+      assert.deepEqual(
+        findDuplicate(retryAgain, headIndexed, {
+          blockAt: 0.9,
+          ignoreGlobs: ["**/*.test.ts", "**/*.spec.ts"],
+        }),
+        {
+          file: "src/billing/retry.ts",
+          name: "retry",
+          score: 1,
+          reason: "overlap",
+        },
+      );
+      assert.deepEqual(
+        findDuplicate(retryAgain, updatedIndexed, {
+          blockAt: 0.9,
+          ignoreGlobs: ["**/*.test.ts", "**/*.spec.ts"],
+        }),
+        {
+          file: "src/billing/retry.ts",
+          name: "retry",
+          score: 1,
+          reason: "overlap",
+        },
+      );
+
+      // (b) Candidate's own (file, name) entry is never matched
+      assert.equal(
+        findDuplicate(originalRetry, headIndexed, {
+          blockAt: 0.5,
+          ignoreGlobs: [],
+        }),
+        null,
+      );
+      assert.equal(
+        findDuplicate(retryAgain, [retryAgain], {
+          blockAt: 0.5,
+          ignoreGlobs: [],
+        }),
+        null,
+      );
+
+      // (c) Different-file exact-hash match still takes precedence with reason "hash"
+      const otherFileCopy: DuplicateFunctionInfo = {
+        ...originalRetry,
+        file: "src/billing/other.ts",
+        name: "otherRetry",
+      };
+      assert.deepEqual(
+        findDuplicate(retryAgain, [originalRetry, otherFileCopy], {
+          blockAt: 0.9,
+          ignoreGlobs: [],
+        }),
+        {
+          file: "src/billing/other.ts",
+          name: "otherRetry",
+          score: 1,
+          reason: "hash",
+        },
+      );
     });
   });
 });

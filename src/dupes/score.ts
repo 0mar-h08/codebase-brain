@@ -87,6 +87,22 @@ export function jaccard(a: TokenMultiset, b: TokenMultiset): number {
   return minSum / maxSum;
 }
 
+/**
+ * Find the best duplicate match for `candidate` in `indexed`.
+ *
+ * Eligibility:
+ * - Candidates and indexed entries matching `ignoreGlobs` or having fewer than
+ *   `MIN_DUPLICATE_TOKENS` (8) tokens are excluded.
+ * - The candidate's own `(file, name)` entry is always excluded.
+ *
+ * Precedence order:
+ * 1. Exact-hash match in a DIFFERENT file (`item.file !== candidate.file`),
+ *    breaking ties by `(file ASC, name ASC)`, with `reason: "hash"` and `score: 1`.
+ * 2. Highest Jaccard overlap (`score >= options.blockAt`) in ANY file (including
+ *    the candidate's own file under a different function name), breaking ties by
+ *    `(file ASC, name ASC)`, with `reason: "overlap"`.
+ * 3. `null` if no entry qualifies.
+ */
 export function findDuplicate(
   candidate: DuplicateFunctionInfo,
   indexed: readonly DuplicateFunctionInfo[],
@@ -107,7 +123,7 @@ export function findDuplicate(
     [];
   for (const item of indexed) {
     const itemFile = normalizePath(item.file);
-    if (itemFile === candidateFile) {
+    if (itemFile === candidateFile && item.name === candidate.name) {
       continue;
     }
     if (matchesAnyGlob(itemFile, ignoreGlobs)) {
@@ -119,7 +135,10 @@ export function findDuplicate(
     eligible.push({ ...item, normalizedFile: itemFile });
   }
 
-  const hashMatches = eligible.filter((item) => item.hash === candidate.hash);
+  const hashMatches = eligible.filter(
+    (item) =>
+      item.normalizedFile !== candidateFile && item.hash === candidate.hash,
+  );
   if (hashMatches.length > 0) {
     hashMatches.sort((a, b) => {
       const fileCmp = compareStrings(a.normalizedFile, b.normalizedFile);
