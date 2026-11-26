@@ -357,4 +357,165 @@ describe("gate hardening", () => {
       );
     },
   );
+
+  it("6a. ignores working-tree edits to brain.config.yaml test.command and runs the baseline command", async () => {
+    await withGitFixture(
+      async (dir) => {
+        const cfgPath = path.join(dir, "brain.config.yaml");
+        fs.writeFileSync(
+          cfgPath,
+          fs
+            .readFileSync(cfgPath, "utf8")
+            .replace(
+              'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
+              'command: ["node", "-e", "process.exit(0)"]',
+            ),
+          "utf8",
+        );
+        fs.appendFileSync(
+          path.join(dir, "src", "billing", "webhook.ts"),
+          "\n// small edit\n",
+          "utf8",
+        );
+        writeRealIntent(dir, ["brain.config.yaml", "src/billing/webhook.ts"]);
+
+        const result = await runGate(dir);
+        assert.equal(result.ok, false);
+        if (!result.ok && result.code === "tests_failed") {
+          assert.match(result.output, /baseline-main-fail/);
+        } else {
+          assert.fail(`Expected tests_failed, got ${JSON.stringify(result)}`);
+        }
+      },
+      (dir) => {
+        const cfgPath = path.join(dir, "brain.config.yaml");
+        fs.writeFileSync(
+          cfgPath,
+          fs
+            .readFileSync(cfgPath, "utf8")
+            .replace(
+              'command: ["node", "--test"]',
+              'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
+            ),
+          "utf8",
+        );
+      },
+    );
+  });
+
+  it("6b. ignores a declared working-tree edit weakening an invariant and runs the baseline invariant", async () => {
+    await withGitFixture(
+      async (dir) => {
+        const invPath = path.join(
+          dir,
+          ".brain",
+          "invariants",
+          "no-double-charge.yaml",
+        );
+        fs.writeFileSync(
+          invPath,
+          fs
+            .readFileSync(invPath, "utf8")
+            .replace(
+              'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
+              'command: ["node", "-e", "process.exit(0)"]',
+            ),
+          "utf8",
+        );
+        fs.appendFileSync(
+          path.join(dir, "src", "billing", "webhook.ts"),
+          "\n// small edit\n",
+          "utf8",
+        );
+        writeRealIntent(dir, [
+          ".brain/invariants/no-double-charge.yaml",
+          "src/billing/webhook.ts",
+        ]);
+
+        const result = await runGate(dir);
+        assert.equal(result.ok, false);
+        if (!result.ok && result.code === "invariant_failed") {
+          assert.equal(result.id, "no-double-charge");
+          assert.match(result.output, /baseline-inv-fail/);
+        } else {
+          assert.fail(
+            `Expected invariant_failed, got ${JSON.stringify(result)}`,
+          );
+        }
+      },
+      (dir) => {
+        const invPath = path.join(
+          dir,
+          ".brain",
+          "invariants",
+          "no-double-charge.yaml",
+        );
+        fs.writeFileSync(
+          invPath,
+          fs
+            .readFileSync(invPath, "utf8")
+            .replace(
+              'command: ["node", "--test", "src/billing/webhook.test.ts"]',
+              'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
+            ),
+          "utf8",
+        );
+      },
+    );
+  });
+
+  it("6c. blocks changes matching baseline scope.deny with undeclared_file even when declared in the intent", async () => {
+    await withGitFixture(async (dir) => {
+      fs.appendFileSync(
+        path.join(dir, "src", "auth", "session.ts"),
+        "\n// attempted edit in denied scope\n",
+        "utf8",
+      );
+      writeRealIntent(dir, ["src/auth/session.ts", "src/billing/webhook.ts"]);
+
+      const result = await runGate(dir);
+      assert.deepEqual(result, {
+        ok: false,
+        code: "undeclared_file",
+        file: "src/auth/session.ts",
+      });
+    });
+  });
+
+  it("6d. first-adoption fallback: passes a clean diff when baseline has no brain.config.yaml and working tree adds it", async () => {
+    let savedConfigText = "";
+    await withGitFixture(
+      async (dir) => {
+        fs.writeFileSync(
+          path.join(dir, "brain.config.yaml"),
+          savedConfigText,
+          "utf8",
+        );
+        fs.appendFileSync(
+          path.join(dir, "src", "billing", "webhook.ts"),
+          "\n// clean change during first adoption\n",
+          "utf8",
+        );
+        writeRealIntent(dir, ["brain.config.yaml", "src/billing/webhook.ts"]);
+
+        const result = await runGate(dir);
+        assert.deepEqual(result, {
+          ok: true,
+          summary: {
+            intent:
+              "A second delivery of the same event id does not create a second charge.",
+            files:
+              ".brain/intents/pay-webhook-retry.yaml, brain.config.yaml, src/billing/webhook.ts",
+            copies: "none",
+            tests: "node --test passed",
+          },
+        });
+      },
+      (dir) => {
+        const cfgPath = path.join(dir, "brain.config.yaml");
+        savedConfigText = fs.readFileSync(cfgPath, "utf8");
+        fs.rmSync(cfgPath);
+      },
+    );
+  });
 });

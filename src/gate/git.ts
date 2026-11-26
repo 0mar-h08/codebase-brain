@@ -41,6 +41,14 @@ export type SnapshotExportResult =
   | { ok: true }
   | { ok: false; error: string };
 
+export type ReadFileAtRefResult =
+  | { ok: true; content: string }
+  | { ok: false; missing: boolean; error: string };
+
+export type ListFilesAtRefResult =
+  | { ok: true; files: string[] }
+  | { ok: false; error: string };
+
 interface GitExecResult {
   exitCode: number | null;
   stdout: Buffer;
@@ -393,4 +401,92 @@ export async function exportBaselineSnapshot(
   }
 
   return { ok: true };
+}
+
+export async function readFileAtRef(
+  repoRoot: string,
+  ref: string,
+  relPath: string,
+): Promise<ReadFileAtRefResult> {
+  const resolvedRoot = path.resolve(repoRoot);
+  const normalized = normalizePath(relPath);
+
+  const checkRes = await runGit(resolvedRoot, [
+    "ls-tree",
+    "--name-only",
+    "-z",
+    ref,
+    "--",
+    normalized,
+  ]);
+  if (checkRes.spawnError || checkRes.exitCode !== 0) {
+    return {
+      ok: false,
+      missing: false,
+      error: `git ls-tree failed for ${ref}:${normalized}: ${checkRes.spawnError ?? checkRes.stderr.trim()}`,
+    };
+  }
+
+  const found = splitNullTerminated(checkRes.stdout).map(normalizePath);
+  if (!found.includes(normalized)) {
+    return {
+      ok: false,
+      missing: true,
+      error: `${normalized} does not exist at ${ref}`,
+    };
+  }
+
+  const showRes = await runGit(resolvedRoot, [
+    "show",
+    "--end-of-options",
+    `${ref}:${normalized}`,
+  ]);
+  if (showRes.spawnError || showRes.exitCode !== 0) {
+    return {
+      ok: false,
+      missing: false,
+      error: `git show failed for ${ref}:${normalized}: ${showRes.spawnError ?? showRes.stderr.trim()}`,
+    };
+  }
+
+  return { ok: true, content: showRes.stdout.toString("utf8") };
+}
+
+export async function listDirectYamlFilesAtRef(
+  repoRoot: string,
+  ref: string,
+  relDir: string,
+): Promise<ListFilesAtRefResult> {
+  const resolvedRoot = path.resolve(repoRoot);
+  const normalizedDir = normalizePath(relDir);
+  const prefix = `${normalizedDir}/`;
+
+  const listRes = await runGit(resolvedRoot, [
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "-z",
+    ref,
+    "--",
+    normalizedDir,
+  ]);
+  if (listRes.spawnError || listRes.exitCode !== 0) {
+    return {
+      ok: false,
+      error: `git ls-tree failed for ${ref}:${normalizedDir}: ${listRes.spawnError ?? listRes.stderr.trim()}`,
+    };
+  }
+
+  const files = splitNullTerminated(listRes.stdout)
+    .map(normalizePath)
+    .filter((p) => {
+      if (!p.startsWith(prefix) || !p.endsWith(".yaml")) {
+        return false;
+      }
+      const rest = p.slice(prefix.length);
+      return rest.length > ".yaml".length && !rest.includes("/");
+    })
+    .sort(compareStrings);
+
+  return { ok: true, files };
 }

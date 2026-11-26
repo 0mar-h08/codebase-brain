@@ -646,14 +646,17 @@ describe("gate runner", () => {
     });
 
     // Missing brain.config.yaml -> config_invalid
-    await withGitFixture(async (dir) => {
-      fs.rmSync(path.join(dir, "brain.config.yaml"));
-
-      const result = await runGate(dir);
-      assert.equal(result.ok, false);
-      if (!result.ok) {
-        assert.equal(result.code, "config_invalid");
-      }
-    });
+    await withGitFixture(
+      async (dir) => {
+        const result = await runGate(dir);
+        assert.equal(result.ok, false);
+        if (!result.ok) {
+          assert.equal(result.code, "config_invalid");
+        }
+      },
+      (dir) => {
+        fs.rmSync(path.join(dir, "brain.config.yaml"));
+      },
+    );
   });
 });

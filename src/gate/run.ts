@@ -4,11 +4,15 @@ import path from "node:path";
 import ts from "typescript";
 import { parse as parseYaml } from "yaml";
 import {
+  type BrainConfig,
   formatZodError,
   type Intent,
   IntentSchema,
+  type Invariant,
+  InvariantSchema,
   loadConfig,
   normalizePath,
+  parseConfigYaml,
   SessionSchema,
   StampSchema,
 } from "../config.js";
@@ -26,6 +30,8 @@ import {
   exportBaselineSnapshot,
   getGitDiff,
   isIndexableTsFile,
+  listDirectYamlFilesAtRef,
+  readFileAtRef,
 } from "./git.js";
 import { runTestCommand } from "./tests.js";
 
@@ -161,9 +167,70 @@ function loadIntentFromPath(
   return { ok: true, intent: parsed.data };
 }
 
+async function loadInvariantsAtRef(
+  repoRoot: string,
+  ref: string,
+): Promise<
+  | { ok: true; items: Invariant[] }
+  | { ok: false; code: "config_invalid"; error: string }
+> {
+  const listRes = await listDirectYamlFilesAtRef(
+    repoRoot,
+    ref,
+    ".brain/invariants",
+  );
+  if (!listRes.ok) {
+    return { ok: false, code: "config_invalid", error: listRes.error };
+  }
+
+  const items: Invariant[] = [];
+  for (const relFile of listRes.files) {
+    const readRes = await readFileAtRef(repoRoot, ref, relFile);
+    if (!readRes.ok) {
+      return { ok: false, code: "config_invalid", error: readRes.error };
+    }
+
+    let raw: unknown;
+    try {
+      raw = parseYaml(readRes.content);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `${relFile}: Invalid YAML: ${message}`,
+      };
+    }
+
+    const parsed = InvariantSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `${relFile}: ${formatZodError(parsed.error)}`,
+      };
+    }
+
+    const fileName = path.posix.basename(relFile);
+    const expectedId = fileName.slice(0, -".yaml".length);
+    if (parsed.data.id !== expectedId) {
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `${relFile}: id "${parsed.data.id}" does not match filename "${fileName}"`,
+      };
+    }
+
+    items.push(parsed.data);
+  }
+
+  return { ok: true, items };
+}
+
 async function checkDuplicatesAgainstBaseline(
   repoRoot: string,
   baselineRef: string,
+  configYamlText: string,
   tsconfigPath: string,
   blockAt: number,
   ignoreGlobs: readonly string[],
@@ -230,13 +297,9 @@ async function checkDuplicatesAgainstBaseline(
       return { ok: false, code: "config_invalid", error: snapRes.error };
     }
 
-    const workingConfigText = fs.readFileSync(
-      path.join(repoRoot, "brain.config.yaml"),
-      "utf8",
-    );
     fs.writeFileSync(
       path.join(snapshotDir, "brain.config.yaml"),
-      workingConfigText,
+      configYamlText,
       "utf8",
     );
 
@@ -313,20 +376,50 @@ export async function runGate(
 ): Promise<GateResult> {
   const resolvedRoot = path.resolve(repoRoot);
 
-  // Step 1: load config
-  const configResult = loadConfig(resolvedRoot);
-  if (!configResult.ok) {
-    return { ok: false, code: "config_invalid", error: configResult.error };
-  }
-  const config = configResult.config;
-
-  // Step 2: compute the diff
+  // Compute baseline ref and diff first so rules come from the baseline ref, not the diff under judgment.
   const gitResult = await getGitDiff(resolvedRoot, { base: opts?.base });
   if (!gitResult.ok) {
     return { ok: false, code: "config_invalid", error: gitResult.error };
   }
   const { headSha, baselineRef, changedFiles } = gitResult;
   const changedPaths = changedFiles.map((f) => f.path);
+
+  // Step 1: load config from baseline ref (with first-adoption fallback to working tree)
+  let config: BrainConfig;
+  let configYamlText: string;
+  let usingBaselineRules = true;
+
+  const baselineConfigRead = await readFileAtRef(
+    resolvedRoot,
+    baselineRef,
+    "brain.config.yaml",
+  );
+  if (baselineConfigRead.ok) {
+    const parsedConfig = parseConfigYaml(baselineConfigRead.content);
+    if (!parsedConfig.ok) {
+      return { ok: false, code: "config_invalid", error: parsedConfig.error };
+    }
+    config = parsedConfig.config;
+    configYamlText = baselineConfigRead.content;
+  } else if (baselineConfigRead.missing) {
+    // First-adoption exception: baseline has no brain.config.yaml, so fall back to working-tree config and invariants.
+    usingBaselineRules = false;
+    const configResult = loadConfig(resolvedRoot);
+    if (!configResult.ok) {
+      return { ok: false, code: "config_invalid", error: configResult.error };
+    }
+    config = configResult.config;
+    configYamlText = fs.readFileSync(
+      path.join(resolvedRoot, "brain.config.yaml"),
+      "utf8",
+    );
+  } else {
+    return {
+      ok: false,
+      code: "config_invalid",
+      error: baselineConfigRead.error,
+    };
+  }
 
   // Step 3: find the intent (session if present, otherwise CI mode)
   const sessionPath = path.join(resolvedRoot, ".brain", "cache", "session.json");
@@ -392,7 +485,12 @@ export async function runGate(
     };
   }
 
-  // Step 5: undeclared_file
+  // Step 5: undeclared_file (baseline scope.deny always blocks first, even if declared)
+  for (const changedPath of changedPaths) {
+    if (matchesAnyGlob(changedPath, config.scope.deny)) {
+      return { ok: false, code: "undeclared_file", file: changedPath };
+    }
+  }
   for (const changedPath of changedPaths) {
     if (changedPath !== intentPath && !declaredFiles.has(changedPath)) {
       return { ok: false, code: "undeclared_file", file: changedPath };
@@ -412,6 +510,7 @@ export async function runGate(
   const dupResult = await checkDuplicatesAgainstBaseline(
     resolvedRoot,
     baselineRef,
+    configYamlText,
     config.compiler.tsconfig,
     config.duplicate.block_at,
     config.duplicate.ignore,
@@ -429,17 +528,31 @@ export async function runGate(
     return { ok: false, code: "intent_missing" };
   }
 
-  // Step 8: invariant tests
-  const invariantsResult = loadInvariants(resolvedRoot);
-  if (!invariantsResult.ok) {
-    return {
-      ok: false,
-      code: "config_invalid",
-      error: `${invariantsResult.file}: ${invariantsResult.error}`,
-    };
+  // Step 8: invariant tests (from baseline ref, or working tree only in first-adoption fallback)
+  let invariants: Invariant[];
+  if (usingBaselineRules) {
+    const baselineInvariants = await loadInvariantsAtRef(
+      resolvedRoot,
+      baselineRef,
+    );
+    if (!baselineInvariants.ok) {
+      return baselineInvariants;
+    }
+    invariants = baselineInvariants.items;
+  } else {
+    // First-adoption exception: baseline had no brain.config.yaml, so load working-tree invariants.
+    const workingInvariants = loadInvariants(resolvedRoot);
+    if (!workingInvariants.ok) {
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `${workingInvariants.file}: ${workingInvariants.error}`,
+      };
+    }
+    invariants = workingInvariants.items;
   }
 
-  const overlappingInvariants = invariantsResult.items
+  const overlappingInvariants = invariants
     .filter((inv) =>
       changedPaths.some((p) => matchesAnyGlob(p, inv.scope)),
     )
