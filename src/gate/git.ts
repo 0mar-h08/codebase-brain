@@ -5,6 +5,21 @@ import { normalizePath } from "../config.js";
 
 export type ChangedFileStatus = "added" | "modified" | "deleted";
 
+export const INDEXABLE_TS_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+] as const;
+
+export function isIndexableTsFile(filePath: string): boolean {
+  const lower = filePath.toLowerCase();
+  if (/\.d\.[cm]?ts$/i.test(lower)) {
+    return false;
+  }
+  return INDEXABLE_TS_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
 export interface ChangedFile {
   path: string;
   status: ChangedFileStatus;
@@ -135,6 +150,7 @@ async function resolveCommitRef(
     "rev-parse",
     "--verify",
     "--quiet",
+    "--end-of-options",
     `${ref}^{commit}`,
   ]);
   if (res.spawnError || res.exitCode !== 0) {
@@ -142,6 +158,17 @@ async function resolveCommitRef(
   }
   const sha = res.stdout.toString("utf8").trim();
   return sha.length > 0 ? sha : null;
+}
+
+function validateBaseRef(raw: string): string | null {
+  if (raw.includes("\0")) {
+    return 'Invalid base ref: must not contain a NUL character';
+  }
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("-")) {
+    return `Invalid base ref "${trimmed}": must not start with "-"`;
+  }
+  return null;
 }
 
 export async function getGitDiff(
@@ -179,17 +206,30 @@ export async function getGitDiff(
   }
   const headSha = headRes.stdout.toString("utf8").trim();
 
-  const rawBase =
-    opts.base !== undefined && opts.base.trim().length > 0
-      ? opts.base.trim()
+  const rawBaseInput =
+    opts.base !== undefined && opts.base.length > 0
+      ? opts.base
       : process.env.GITHUB_BASE_REF !== undefined &&
-          process.env.GITHUB_BASE_REF.trim().length > 0
-        ? process.env.GITHUB_BASE_REF.trim()
+          process.env.GITHUB_BASE_REF.length > 0
+        ? process.env.GITHUB_BASE_REF
         : undefined;
+
+  let rawBase: string | undefined;
+  if (rawBaseInput !== undefined) {
+    const refError = validateBaseRef(rawBaseInput);
+    if (refError !== null) {
+      return { ok: false, error: refError };
+    }
+    const trimmed = rawBaseInput.trim();
+    if (trimmed.length > 0) {
+      rawBase = trimmed;
+    }
+  }
 
   let baselineRef = headSha;
   if (rawBase !== undefined) {
     let targetBaseRef: string | null = null;
+    let targetBaseSha: string | null = null;
     if (!rawBase.startsWith("origin/")) {
       const originSha = await resolveCommitRef(
         resolvedRoot,
@@ -197,15 +237,17 @@ export async function getGitDiff(
       );
       if (originSha !== null) {
         targetBaseRef = `origin/${rawBase}`;
+        targetBaseSha = originSha;
       }
     }
-    if (targetBaseRef === null) {
+    if (targetBaseSha === null) {
       const directSha = await resolveCommitRef(resolvedRoot, rawBase);
       if (directSha !== null) {
         targetBaseRef = rawBase;
+        targetBaseSha = directSha;
       }
     }
-    if (targetBaseRef === null) {
+    if (targetBaseSha === null || targetBaseRef === null) {
       return {
         ok: false,
         error: `Could not resolve base ref "${rawBase}" (tried origin/${rawBase} and ${rawBase})`,
@@ -215,7 +257,7 @@ export async function getGitDiff(
     const mergeBaseRes = await runGit(resolvedRoot, [
       "merge-base",
       "HEAD",
-      targetBaseRef,
+      targetBaseSha,
     ]);
     if (mergeBaseRes.spawnError || mergeBaseRes.exitCode !== 0) {
       return {
@@ -237,7 +279,9 @@ export async function getGitDiff(
     "--name-status",
     "--no-renames",
     "-z",
+    "--end-of-options",
     baselineRef,
+    "--",
   ]);
   if (diffRes.spawnError || diffRes.exitCode !== 0) {
     return {
@@ -296,11 +340,9 @@ export async function getGitDiff(
 export async function exportBaselineSnapshot(
   repoRoot: string,
   baselineRef: string,
-  tsconfigPath: string,
   destDir: string,
 ): Promise<SnapshotExportResult> {
   const resolvedRoot = path.resolve(repoRoot);
-  const normalizedTsconfig = normalizePath(tsconfigPath);
 
   const listRes = await runGit(resolvedRoot, [
     "ls-tree",
@@ -325,20 +367,17 @@ export async function exportBaselineSnapshot(
       if (p.split("/").includes("node_modules")) {
         return false;
       }
-      if (
-        p === "brain.config.yaml" ||
-        p === normalizedTsconfig ||
-        p === "package.json"
-      ) {
+      if (p.toLowerCase().endsWith(".json")) {
         return true;
       }
-      return p.endsWith(".ts") && !/\.d\.[cm]?ts$/i.test(p);
+      return isIndexableTsFile(p);
     })
     .sort(compareStrings);
 
   for (const relPath of trackedPaths) {
     const showRes = await runGit(resolvedRoot, [
       "show",
+      "--end-of-options",
       `${baselineRef}:${relPath}`,
     ]);
     if (showRes.spawnError || showRes.exitCode !== 0) {

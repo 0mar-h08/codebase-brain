@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 
 export const DEFAULT_TEST_TIMEOUT_MS = 10 * 60 * 1000;
+export const TIMEOUT_GRACE_MS = 5_000;
 export const OUTPUT_TAIL_LINES = 40;
 const MAX_LINE_LENGTH = 64 * 1024;
 const UNSAFE_WINDOWS_CMD_CHARS = /[&|<>^%"\r\n]/;
@@ -95,6 +96,39 @@ function needsWindowsCmdWrapper(executable: string): boolean {
   );
 }
 
+function killProcessTree(pid: number | undefined, force = false): void {
+  if (pid === undefined) {
+    return;
+  }
+  if (process.platform === "win32") {
+    try {
+      const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
+        shell: false,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      killer.on("error", () => {
+        // Ignore taskkill errors (e.g. process already exited)
+      });
+      killer.unref();
+    } catch {
+      // Ignore spawn errors for taskkill
+    }
+    return;
+  }
+
+  const signal = force ? "SIGKILL" : "SIGTERM";
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Process already exited
+    }
+  }
+}
+
 export function runTestCommand(
   repoRoot: string,
   command: readonly string[],
@@ -114,8 +148,9 @@ export function runTestCommand(
 
   let spawnExe = cmdList[0];
   let spawnArgs = cmdList.slice(1);
+  const usedWindowsCmdWrapper = needsWindowsCmdWrapper(cmdList[0]);
 
-  if (needsWindowsCmdWrapper(cmdList[0])) {
+  if (usedWindowsCmdWrapper) {
     for (const part of cmdList) {
       if (UNSAFE_WINDOWS_CMD_CHARS.test(part)) {
         return Promise.resolve({
@@ -142,6 +177,9 @@ export function runTestCommand(
         cwd: path.resolve(repoRoot),
         shell: false,
         env: childEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+        windowsHide: true,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -157,11 +195,44 @@ export function runTestCommand(
     const buffer = new RollingOutputBuffer(OUTPUT_TAIL_LINES, MAX_LINE_LENGTH);
     let settled = false;
     let timedOut = false;
+    let graceTimer: NodeJS.Timeout | undefined;
+
+    const clearTimers = (): void => {
+      clearTimeout(timer);
+      if (graceTimer !== undefined) {
+        clearTimeout(graceTimer);
+        graceTimer = undefined;
+      }
+    };
 
     const timer = setTimeout(() => {
       timedOut = true;
       buffer.append(`\nCommand timed out after ${timeoutMs}ms`);
-      child.kill("SIGTERM");
+      killProcessTree(child.pid, false);
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Ignore if already dead
+      }
+
+      graceTimer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        killProcessTree(child.pid, true);
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({
+          status: "ran",
+          command: cmdList,
+          exitCode: 124,
+          ranAt,
+          output: buffer.toString(),
+          timedOut: true,
+        });
+      }, TIMEOUT_GRACE_MS);
+      graceTimer.unref();
     }, timeoutMs);
     timer.unref();
 
@@ -173,7 +244,7 @@ export function runTestCommand(
     });
 
     child.on("error", (err) => {
-      clearTimeout(timer);
+      clearTimers();
       if (settled) {
         return;
       }
@@ -187,18 +258,32 @@ export function runTestCommand(
     });
 
     child.on("close", (code) => {
-      clearTimeout(timer);
+      clearTimers();
       if (settled) {
         return;
       }
       settled = true;
+      const output = buffer.toString();
+      if (
+        usedWindowsCmdWrapper &&
+        !timedOut &&
+        (code === 9009 || (code === 1 && /is not recognized/i.test(output)))
+      ) {
+        resolve({
+          status: "not_run",
+          command: cmdList,
+          ranAt,
+          reason: output.trim() || `Command not found (exit ${code})`,
+        });
+        return;
+      }
       const exitCode = timedOut ? 124 : (code ?? 1);
       resolve({
         status: "ran",
         command: cmdList,
         exitCode,
         ranAt,
-        output: buffer.toString(),
+        output,
         timedOut,
       });
     });

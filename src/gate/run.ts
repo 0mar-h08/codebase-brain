@@ -22,7 +22,11 @@ import { buildIndex, extractFunctions } from "../index/build.js";
 import { allFunctions } from "../index/query.js";
 import { loadInvariants } from "../intent/load.js";
 import { checkIntentSentences } from "../intent/vague.js";
-import { exportBaselineSnapshot, getGitDiff } from "./git.js";
+import {
+  exportBaselineSnapshot,
+  getGitDiff,
+  isIndexableTsFile,
+} from "./git.js";
 import { runTestCommand } from "./tests.js";
 
 export interface GateSummary {
@@ -178,41 +182,11 @@ async function checkDuplicatesAgainstBaseline(
     return { ok: true };
   }
 
-  let baselineFunctions: DuplicateFunctionInfo[] = [];
-  const baselineExactKeys = new Set<string>();
-
-  const snapshotDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "brain-gate-baseline-"),
-  );
-  try {
-    const snapRes = await exportBaselineSnapshot(
-      repoRoot,
-      baselineRef,
-      tsconfigPath,
-      snapshotDir,
-    );
-    if (!snapRes.ok) {
-      return { ok: false, code: "config_invalid", error: snapRes.error };
-    }
-
-    const snapConfig = path.join(snapshotDir, "brain.config.yaml");
-    const snapTsconfig = path.resolve(snapshotDir, normalizePath(tsconfigPath));
-    if (fs.existsSync(snapConfig) && fs.existsSync(snapTsconfig)) {
-      buildIndex(snapshotDir);
-      baselineFunctions = allFunctions(snapshotDir).map((fn) => {
-        const hash = fn.norm_hash ?? "";
-        baselineExactKeys.add(`${fn.file}\0${fn.name}\0${hash}`);
-        return {
-          file: fn.file,
-          name: fn.name,
-          hash,
-          tokens: deserializeTokens(fn.tokens ?? "[]"),
-        };
-      });
-    }
-  } finally {
-    fs.rmSync(snapshotDir, { recursive: true, force: true });
-  }
+  const workingCandidatesByFile: Array<{
+    relFile: string;
+    functions: ReturnType<typeof extractFunctions>;
+  }> = [];
+  let totalWorkingFunctions = 0;
 
   for (const relFile of candidateFiles) {
     const absFile = path.resolve(repoRoot, relFile);
@@ -230,8 +204,79 @@ async function checkDuplicatesAgainstBaseline(
       false,
     );
     const extracted = extractFunctions(sourceFile);
+    if (extracted.length > 0) {
+      workingCandidatesByFile.push({ relFile, functions: extracted });
+      totalWorkingFunctions += extracted.length;
+    }
+  }
 
-    for (const fn of extracted) {
+  if (totalWorkingFunctions === 0) {
+    return { ok: true };
+  }
+
+  let baselineFunctions: DuplicateFunctionInfo[] = [];
+  const baselineExactKeys = new Set<string>();
+
+  const snapshotDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "brain-gate-baseline-"),
+  );
+  try {
+    const snapRes = await exportBaselineSnapshot(
+      repoRoot,
+      baselineRef,
+      snapshotDir,
+    );
+    if (!snapRes.ok) {
+      return { ok: false, code: "config_invalid", error: snapRes.error };
+    }
+
+    const workingConfigText = fs.readFileSync(
+      path.join(repoRoot, "brain.config.yaml"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(snapshotDir, "brain.config.yaml"),
+      workingConfigText,
+      "utf8",
+    );
+
+    const normalizedTsconfig = normalizePath(tsconfigPath);
+    const snapTsconfig = path.resolve(snapshotDir, normalizedTsconfig);
+    if (!fs.existsSync(snapTsconfig)) {
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `Baseline snapshot at ${baselineRef} is missing tsconfig "${normalizedTsconfig}"`,
+      };
+    }
+
+    try {
+      buildIndex(snapshotDir);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        code: "config_invalid",
+        error: `Failed to build baseline duplicate index: ${message}`,
+      };
+    }
+
+    baselineFunctions = allFunctions(snapshotDir).map((fn) => {
+      const hash = fn.norm_hash ?? "";
+      baselineExactKeys.add(`${fn.file}\0${fn.name}\0${hash}`);
+      return {
+        file: fn.file,
+        name: fn.name,
+        hash,
+        tokens: deserializeTokens(fn.tokens ?? "[]"),
+      };
+    });
+  } finally {
+    fs.rmSync(snapshotDir, { recursive: true, force: true });
+  }
+
+  for (const { relFile, functions } of workingCandidatesByFile) {
+    for (const fn of functions) {
       const exactKey = `${relFile}\0${fn.name}\0${fn.norm_hash}`;
       if (baselineExactKeys.has(exactKey)) {
         continue;
@@ -359,8 +404,7 @@ export async function runGate(
     .filter(
       (f) =>
         f.status !== "deleted" &&
-        f.path.endsWith(".ts") &&
-        !/\.d\.[cm]?ts$/i.test(f.path) &&
+        isIndexableTsFile(f.path) &&
         !matchesAnyGlob(f.path, config.duplicate.ignore),
     )
     .map((f) => f.path);
