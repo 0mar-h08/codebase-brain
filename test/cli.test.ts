@@ -427,14 +427,20 @@ describe("CLI commands", () => {
     });
   });
 
-  it("10. unknown command, no command, and mcp exit 2 with usage on stderr and nothing on stdout", async () => {
+  it("10. unknown command, no command, and mcp with extra args exit 2 with usage on stderr and nothing on stdout", async () => {
     await withGitFixture(async (dir) => {
-      for (const argv of [[], ["not-a-command"], ["mcp"]]) {
+      for (const argv of [[], ["not-a-command"]]) {
         const res = await runCli(dir, argv);
         assert.equal(res.exitCode, 2);
         assert.equal(res.stdout, "");
         assert.match(res.stderr, /Usage: brain <command>/);
+        assert.match(res.stderr, /brain mcp/);
       }
+
+      const badMcp = await runCli(dir, ["mcp", "--unexpected"]);
+      assert.equal(badMcp.exitCode, 2);
+      assert.equal(badMcp.stdout, "");
+      assert.match(badMcp.stderr, /Usage: brain mcp/);
     });
   });
 });

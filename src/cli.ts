@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runCheckCommand } from "./commands/check.js";
 import { runIndexCommand } from "./commands/index.js";
+import { runMcpCommand } from "./commands/mcp.js";
 import { runStatusCommand } from "./commands/status.js";
 import { runWhyCommand } from "./commands/why.js";
 
@@ -10,6 +11,7 @@ const USAGE = [
   "  brain check [--base <ref>]",
   "  brain status",
   "  brain why <file-or-symbol>",
+  "  brain mcp",
 ].join("\n");
 
 async function main(): Promise<void> {
@@ -36,6 +38,9 @@ async function main(): Promise<void> {
       return;
     case "why":
       process.exitCode = runWhyCommand(cwd, rest);
+      return;
+    case "mcp":
+      process.exitCode = await runMcpCommand(cwd, rest);
       return;
     default:
       process.stderr.write(`Unknown command: ${subcommand}\n${USAGE}\n`);

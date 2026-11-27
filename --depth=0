@@ -1,0 +1,31 @@
+warning: in the working copy of 'src/cli.ts', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/src/cli.ts b/src/cli.ts[m
+[1mindex c7965f3..5ad292a 100644[m
+[1m--- a/src/cli.ts[m
+[1m+++ b/src/cli.ts[m
+[36m@@ -1,6 +1,7 @@[m
+ #!/usr/bin/env node[m
+ import { runCheckCommand } from "./commands/check.js";[m
+ import { runIndexCommand } from "./commands/index.js";[m
+[32m+[m[32mimport { runMcpCommand } from "./commands/mcp.js";[m
+ import { runStatusCommand } from "./commands/status.js";[m
+ import { runWhyCommand } from "./commands/why.js";[m
+ [m
+[36m@@ -10,6 +11,7 @@[m [mconst USAGE = [[m
+   "  brain check [--base <ref>]",[m
+   "  brain status",[m
+   "  brain why <file-or-symbol>",[m
+[32m+[m[32m  "  brain mcp",[m
+ ].join("\n");[m
+ [m
+ async function main(): Promise<void> {[m
+[36m@@ -37,6 +39,9 @@[m [masync function main(): Promise<void> {[m
+     case "why":[m
+       process.exitCode = runWhyCommand(cwd, rest);[m
+       return;[m
+[32m+[m[32m    case "mcp":[m
+[32m+[m[32m      process.exitCode = await runMcpCommand(cwd, rest);[m
+[32m+[m[32m      return;[m
+     default:[m
+       process.stderr.write(`Unknown command: ${subcommand}\n${USAGE}\n`);[m
+       process.exitCode = 2;[m
