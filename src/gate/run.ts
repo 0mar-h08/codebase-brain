@@ -76,7 +76,7 @@ function isDirectIntentFile(filePath: string): boolean {
   return rest.length > ".yaml".length && !rest.includes("/");
 }
 
-function collectCiDeclaredFiles(
+export function collectCiDeclaredFiles(
   repoRoot: string,
   intent: Intent,
   intentPath: string,

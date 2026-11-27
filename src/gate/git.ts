@@ -490,3 +490,30 @@ export async function listDirectYamlFilesAtRef(
 
   return { ok: true, files };
 }
+
+export async function isTrackedAtHead(
+  repoRoot: string,
+  filePath: string,
+): Promise<boolean> {
+  const resolvedRoot = path.resolve(repoRoot);
+  const normalized = normalizePath(filePath);
+  if (normalized.length === 0) {
+    return false;
+  }
+
+  const checkRes = await runGit(resolvedRoot, [
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "-z",
+    "HEAD",
+    "--",
+    normalized,
+  ]);
+  if (checkRes.spawnError || checkRes.exitCode !== 0) {
+    return false;
+  }
+
+  const found = splitNullTerminated(checkRes.stdout).map(normalizePath);
+  return found.includes(normalized);
+}
