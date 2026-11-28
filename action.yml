@@ -27,7 +27,7 @@ runs:
           exit 2
         fi
         set +e
-        node "$BRAIN_ACTION_PATH/dist/src/cli.js" check > "$RUNNER_TEMP/brain-result.json"
+        env -u GITHUB_TOKEN node "$BRAIN_ACTION_PATH/dist/src/cli.js" check > "$RUNNER_TEMP/brain-result.json"
         check_status=$?
         node "$BRAIN_ACTION_PATH/dist/src/github/comment.js" "$RUNNER_TEMP/brain-result.json" || echo "Codebase Brain: failed to post pull request comment" >&2
         exit "$check_status"

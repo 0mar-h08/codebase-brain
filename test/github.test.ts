@@ -772,15 +772,21 @@ describe("GitHub PR comment and Action", () => {
     assert.match(gateLines[0], /^if \[ -z "\$\{GITHUB_BASE_REF:-\}" \]; then$/);
     assert.ok(gateRun.includes("run this action on pull_request events only"));
 
-    // Contains exact check invocation and comment script invocation
-    assert.ok(
-      gateRun.includes('node "$BRAIN_ACTION_PATH/dist/src/cli.js" check'),
+    // Contains exact check invocation prefixed with env -u GITHUB_TOKEN, and comment invocation without it
+    const checkLine = gateLines.find((l) => l.includes("dist/src/cli.js"));
+    assert.ok(checkLine, "Expected cli.js check line in gate step");
+    assert.equal(
+      checkLine,
+      'env -u GITHUB_TOKEN node "$BRAIN_ACTION_PATH/dist/src/cli.js" check > "$RUNNER_TEMP/brain-result.json"',
     );
-    assert.ok(
-      gateRun.includes('"$RUNNER_TEMP/brain-result.json"'),
+
+    const commentLine = gateLines.find((l) =>
+      l.includes("dist/src/github/comment.js"),
     );
+    assert.ok(commentLine, "Expected comment.js line in gate step");
+    assert.equal(commentLine.includes("env -u GITHUB_TOKEN"), false);
     assert.ok(
-      gateRun.includes(
+      commentLine.startsWith(
         'node "$BRAIN_ACTION_PATH/dist/src/github/comment.js" "$RUNNER_TEMP/brain-result.json"',
       ),
     );
