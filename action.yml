@@ -1,0 +1,33 @@
+name: Codebase Brain
+description: Deterministic intent, scope, duplicate, invariant, and test gate for TypeScript pull requests.
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install and build Codebase Brain
+      shell: bash
+      env:
+        BRAIN_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        npm ci --prefix "$BRAIN_ACTION_PATH"
+        npm run build --prefix "$BRAIN_ACTION_PATH"
+
+    - name: Run Codebase Brain gate and post PR comment
+      shell: bash
+      env:
+        BRAIN_ACTION_PATH: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        if [ -z "${GITHUB_BASE_REF:-}" ]; then
+          echo "run this action on pull_request events only" >&2
+          exit 2
+        fi
+        set +e
+        node "$BRAIN_ACTION_PATH/dist/src/cli.js" check > "$RUNNER_TEMP/brain-result.json"
+        check_status=$?
+        node "$BRAIN_ACTION_PATH/dist/src/github/comment.js" "$RUNNER_TEMP/brain-result.json" || echo "Codebase Brain: failed to post pull request comment" >&2
+        exit "$check_status"
