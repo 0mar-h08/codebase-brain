@@ -120,13 +120,29 @@ function writeRealIntent(
   assert.equal(saved.ok, true);
 }
 
+function editFixtureFile(
+  filePath: string,
+  transform: (original: string) => string,
+): void {
+  const original = fs.readFileSync(filePath, "utf8");
+  const updated = transform(original);
+  assert.notEqual(
+    updated,
+    original,
+    `Expected setup edit to change ${filePath}`,
+  );
+  fs.writeFileSync(filePath, updated, "utf8");
+  assert.notEqual(
+    fs.readFileSync(filePath, "utf8"),
+    original,
+    `Expected file on disk to change for ${filePath}`,
+  );
+}
+
 function makeSmallCompleteEdit(dir: string): void {
-  const completePath = path.join(dir, "src", "tasks", "complete.ts");
-  const original = fs.readFileSync(completePath, "utf8");
-  fs.writeFileSync(
-    completePath,
-    `${original}\n// verified idempotent task completion\n`,
-    "utf8",
+  editFixtureFile(
+    path.join(dir, "src", "tasks", "complete.ts"),
+    (original) => `${original}\n// verified idempotent task completion\n`,
   );
 }
 
@@ -294,11 +310,11 @@ describe("generality against todo-app fixture", () => {
 
   it("3. a renamed near-copy of formatTaskLine in a new file fails with duplicate_of and the right paths", async () => {
     await withGitFixture(async (dir) => {
-      fs.writeFileSync(
-        path.join(dir, "src", "tasks", "render.ts"),
-        makeFormatNearCopyCode(),
-        "utf8",
-      );
+      const renderPath = path.join(dir, "src", "tasks", "render.ts");
+      const renderCode = makeFormatNearCopyCode();
+      assert.equal(fs.existsSync(renderPath), false);
+      fs.writeFileSync(renderPath, renderCode, "utf8");
+      assert.equal(fs.readFileSync(renderPath, "utf8"), renderCode);
       makeSmallCompleteEdit(dir);
       writeRealIntent(dir, ["src/tasks/render.ts", "src/tasks/complete.ts"]);
 
@@ -318,10 +334,9 @@ describe("generality against todo-app fixture", () => {
   it("4. an edit to src/notes/notes.ts fails with undeclared_file", async () => {
     await withGitFixture(async (dir) => {
       writeRealIntent(dir, ["src/tasks/complete.ts"]);
-      fs.appendFileSync(
+      editFixtureFile(
         path.join(dir, "src", "notes", "notes.ts"),
-        "\n// unauthorized note edit\n",
-        "utf8",
+        (original) => `${original}\n// unauthorized note edit\n`,
       );
 
       const result = await runGate(dir);
@@ -426,14 +441,12 @@ describe("generality against todo-app fixture", () => {
         });
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
+        editFixtureFile(path.join(dir, "brain.config.yaml"), (cfg) =>
+          cfg.replace(
             'command: ["node", "--test"]',
             'command: ["definitely-not-a-real-program"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+          ),
+        );
       },
     );
   });
@@ -442,14 +455,14 @@ describe("generality against todo-app fixture", () => {
     await withGitFixture(async (dir) => {
       writeRealIntent(dir, ["src/tasks/complete.ts"]);
 
-      const completePath = path.join(dir, "src", "tasks", "complete.ts");
-      const brokenCode = fs
-        .readFileSync(completePath, "utf8")
-        .replace(
-          "  if (existing.completed) {\n    return { changed: false, task: existing };\n  }\n",
-          "",
-        );
-      fs.writeFileSync(completePath, brokenCode, "utf8");
+      editFixtureFile(
+        path.join(dir, "src", "tasks", "complete.ts"),
+        (code) =>
+          code.replace(
+            /  if \(existing\.completed\) \{\r?\n    return \{ changed: false, task: existing \};\r?\n  \}\r?\n/,
+            "",
+          ),
+      );
 
       const result = await runGate(dir);
       assert.equal(result.ok, false);
