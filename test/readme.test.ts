@@ -17,6 +17,7 @@ const repoRoot =
     : path.resolve(currentDir, "..");
 
 const readmePath = path.join(repoRoot, "README.md");
+const referencePath = path.join(repoRoot, "docs", "REFERENCE.md");
 const specPath = path.join(repoRoot, "SPEC.md");
 
 interface FencedBlock {
@@ -32,6 +33,17 @@ function countWords(text: string): number {
   return trimmed.split(/\s+/).length;
 }
 
+function countLines(text: string): number {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const withoutTrailing = normalized.endsWith("\n")
+    ? normalized.slice(0, -1)
+    : normalized;
+  if (withoutTrailing.length === 0) {
+    return 0;
+  }
+  return withoutTrailing.split("\n").length;
+}
+
 function extractFencedCodeBlocks(markdown: string): FencedBlock[] {
   const blocks: FencedBlock[] = [];
   const regex = /^```([^\r\n`]*)\r?\n([\s\S]*?)^```[ \t]*$/gm;
@@ -45,41 +57,76 @@ function extractFencedCodeBlocks(markdown: string): FencedBlock[] {
   return blocks;
 }
 
-describe("README.md", () => {
+describe("README.md and docs/REFERENCE.md", () => {
   const readme = fs.readFileSync(readmePath, "utf8");
   const spec = fs.readFileSync(specPath, "utf8");
-  const blocks = extractFencedCodeBlocks(readme);
+  assert.equal(
+    fs.existsSync(referencePath),
+    true,
+    "docs/REFERENCE.md must exist",
+  );
+  const reference = fs.readFileSync(referencePath, "utf8");
 
-  it("is shorter than SPEC.md and at most 1,800 words", () => {
+  const readmeBlocks = extractFencedCodeBlocks(readme);
+  const referenceBlocks = extractFencedCodeBlocks(reference);
+
+  it("README.md is at most 75 lines, at most 650 words, shorter than SPEC.md, and links to docs/REFERENCE.md", () => {
+    const readmeLines = countLines(readme);
     const readmeWords = countWords(readme);
     const specWords = countWords(spec);
 
+    assert.ok(
+      readmeLines <= 75,
+      `Expected README (${readmeLines} lines) to be at most 75 lines`,
+    );
+    assert.ok(
+      readmeWords <= 650,
+      `Expected README (${readmeWords} words) to be at most 650 words`,
+    );
     assert.ok(
       readmeWords < specWords,
       `Expected README (${readmeWords} words) to be shorter than SPEC.md (${specWords} words)`,
     );
     assert.ok(
-      readmeWords <= 1800,
-      `Expected README (${readmeWords} words) to be at most 1,800 words`,
+      readme.includes("docs/REFERENCE.md"),
+      "README.md must link to docs/REFERENCE.md",
     );
   });
 
-  it("has valid brain.config.yaml, invariant, pattern, JSON, and GitHub Action workflow blocks", () => {
-    const configBlock = blocks.find((b) =>
+  it("validates config, invariant, pattern, JSON, and workflow fenced blocks across README.md and docs/REFERENCE.md", () => {
+    const readmeConfigBlock = readmeBlocks.find((b) =>
       b.content.includes("language: typescript"),
     );
-    assert.ok(configBlock, 'Expected a fenced block containing "language: typescript"');
-    const configResult = parseConfigYaml(configBlock.content);
+    assert.ok(
+      readmeConfigBlock,
+      'Expected a fenced block in README.md containing "language: typescript"',
+    );
+    const readmeConfigRes = parseConfigYaml(readmeConfigBlock.content);
     assert.equal(
-      configResult.ok,
+      readmeConfigRes.ok,
       true,
-      `Config example failed validation: ${configResult.ok ? "" : configResult.error}`,
+      `README config example failed validation: ${readmeConfigRes.ok ? "" : readmeConfigRes.error}`,
     );
 
-    const invariantBlock = blocks.find((b) =>
+    const refConfigBlock = referenceBlocks.find((b) =>
+      b.content.includes("language: typescript"),
+    );
+    if (refConfigBlock) {
+      const refConfigRes = parseConfigYaml(refConfigBlock.content);
+      assert.equal(
+        refConfigRes.ok,
+        true,
+        `REFERENCE config example failed validation: ${refConfigRes.ok ? "" : refConfigRes.error}`,
+      );
+    }
+
+    const invariantBlock = readmeBlocks.find((b) =>
       b.content.includes("severity: block"),
     );
-    assert.ok(invariantBlock, 'Expected a fenced block containing "severity: block"');
+    assert.ok(
+      invariantBlock,
+      'Expected a fenced block in README.md containing "severity: block"',
+    );
     const invariantParsed = InvariantSchema.safeParse(
       parseYaml(invariantBlock.content),
     );
@@ -89,8 +136,13 @@ describe("README.md", () => {
       `Invariant example failed validation: ${invariantParsed.success ? "" : invariantParsed.error.message}`,
     );
 
-    const patternBlock = blocks.find((b) => b.content.includes("exemplars:"));
-    assert.ok(patternBlock, 'Expected a fenced block containing "exemplars:"');
+    const patternBlock = referenceBlocks.find((b) =>
+      b.content.includes("exemplars:"),
+    );
+    assert.ok(
+      patternBlock,
+      'Expected a fenced block in docs/REFERENCE.md containing "exemplars:"',
+    );
     const patternParsed = PatternSchema.safeParse(
       parseYaml(patternBlock.content),
     );
@@ -100,27 +152,34 @@ describe("README.md", () => {
       `Pattern example failed validation: ${patternParsed.success ? "" : patternParsed.error.message}`,
     );
 
-    const jsonBlocks = blocks.filter((b) => b.lang === "json");
-    assert.ok(jsonBlocks.length >= 2, "Expected JSON config blocks for Claude Code and Cursor");
-    for (const block of jsonBlocks) {
+    const allJsonBlocks = [
+      ...readmeBlocks.filter((b) => b.lang === "json"),
+      ...referenceBlocks.filter((b) => b.lang === "json"),
+    ];
+    assert.ok(allJsonBlocks.length >= 1, "Expected at least one JSON block");
+    for (const block of allJsonBlocks) {
       assert.doesNotThrow(
         () => JSON.parse(block.content),
         `Invalid JSON block:\n${block.content}`,
       );
     }
 
-    const workflowBlock = blocks.find(
+    const workflowBlock = readmeBlocks.find(
       (b) =>
         (b.lang === "yaml" || b.lang === "yml") &&
         b.content.includes("jobs:"),
     );
-    assert.ok(workflowBlock, "Expected a YAML GitHub Actions workflow block");
+    assert.ok(workflowBlock, "Expected a YAML GitHub Actions workflow block in README.md");
     const parsedWorkflow = parseYaml(workflowBlock.content) as Record<
       string,
       unknown
     >;
     assert.equal(typeof parsedWorkflow, "object");
     assert.notEqual(parsedWorkflow, null);
+    assert.ok(
+      workflowBlock.content.includes("persist-credentials: false"),
+      'Workflow block must contain "persist-credentials: false"',
+    );
     assert.ok(
       workflowBlock.content.includes("fetch-depth: 0"),
       'Workflow block must contain "fetch-depth: 0"',
@@ -136,12 +195,14 @@ describe("README.md", () => {
     );
   });
 
-  it("documents .brain/cache/, all six MCP tools, all five CLI commands, and all ten codes", () => {
-    const lines = readme.split(/\r?\n/);
+  it("documents .brain/cache/ in README.md and all tools, commands, and codes across README.md + docs/REFERENCE.md", () => {
+    const readmeLines = readme.split(/\r?\n/);
     assert.ok(
-      lines.includes(".brain/cache/"),
-      'README must contain the exact line ".brain/cache/"',
+      readmeLines.includes(".brain/cache/"),
+      'README.md must contain the exact line ".brain/cache/"',
     );
+
+    const combined = `${readme}\n${reference}`;
 
     const tools = [
       "get_task_context",
@@ -152,14 +213,17 @@ describe("README.md", () => {
       "request_done",
     ];
     for (const tool of tools) {
-      assert.ok(readme.includes(tool), `README must mention MCP tool "${tool}"`);
+      assert.ok(
+        combined.includes(tool),
+        `README.md + docs/REFERENCE.md must mention MCP tool "${tool}"`,
+      );
     }
 
     const commands = ["index", "status", "why", "check", "mcp"];
     for (const cmd of commands) {
       assert.ok(
-        readme.includes(`brain ${cmd}`),
-        `README must document CLI command "brain ${cmd}"`,
+        combined.includes(`brain ${cmd}`),
+        `README.md + docs/REFERENCE.md must document CLI command "brain ${cmd}"`,
       );
     }
 
@@ -176,11 +240,14 @@ describe("README.md", () => {
       "no_context",
     ];
     for (const code of codes) {
-      assert.ok(readme.includes(code), `README must document code "${code}"`);
+      assert.ok(
+        combined.includes(code),
+        `README.md + docs/REFERENCE.md must document code "${code}"`,
+      );
     }
   });
 
-  it("contains no placeholder or npm-install strings", () => {
+  it("contains no placeholder or npm-install strings in README.md or docs/REFERENCE.md", () => {
     const forbidden = [
       "TODO",
       "TBD",
@@ -189,12 +256,17 @@ describe("README.md", () => {
       "npx codebase-brain",
     ];
 
-    for (const term of forbidden) {
-      assert.equal(
-        readme.toLowerCase().includes(term.toLowerCase()),
-        false,
-        `README must not contain "${term}"`,
-      );
+    for (const [label, text] of [
+      ["README.md", readme],
+      ["docs/REFERENCE.md", reference],
+    ] as const) {
+      for (const term of forbidden) {
+        assert.equal(
+          text.toLowerCase().includes(term.toLowerCase()),
+          false,
+          `${label} must not contain "${term}"`,
+        );
+      }
     }
   });
 });

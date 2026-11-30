@@ -1,0 +1,7 @@
+id: completed-stays-completed
+scope:
+  - src/tasks/**
+statement: Once a task is marked completed, completing it again keeps its completedAt timestamp unchanged.
+test:
+  command: ["node", "--test", "src/tasks/store.test.ts"]
+severity: block
