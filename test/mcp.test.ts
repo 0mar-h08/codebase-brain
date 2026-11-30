@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { SessionSchema, StampSchema } from "../src/config.js";
+import { replaceInFile } from "./helpers.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -415,14 +416,11 @@ describe("MCP stdio server", () => {
         });
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
-            'command: ["node", "--test"]',
-            'command: ["node", "-e", "process.exit(1)"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "process.exit(1)"]',
+        );
       },
     );
   });

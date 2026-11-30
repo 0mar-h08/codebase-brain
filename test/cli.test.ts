@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { saveIntent } from "../src/intent/load.js";
+import { replaceInFile } from "./helpers.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -387,14 +388,11 @@ describe("CLI commands", () => {
         );
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
-            'command: ["node", "--test"]',
-            'command: ["node", "-e", "require(\'fs\').writeFileSync(\'ran.txt\',\'x\')"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "require(\'fs\').writeFileSync(\'ran.txt\',\'x\')"]',
+        );
       },
     );
   });

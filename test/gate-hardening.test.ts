@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { runGate } from "../src/gate/run.js";
 import { runTestCommand } from "../src/gate/tests.js";
 import { saveIntent } from "../src/intent/load.js";
+import { replaceInFile } from "./helpers.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -345,14 +346,11 @@ describe("gate hardening", () => {
           });
         },
         (dir) => {
-          const cfgPath = path.join(dir, "brain.config.yaml");
-          const cfg = fs
-            .readFileSync(cfgPath, "utf8")
-            .replace(
-              'command: ["node", "--test"]',
-              'command: ["nonexistent.cmd"]',
-            );
-          fs.writeFileSync(cfgPath, cfg, "utf8");
+          replaceInFile(
+            path.join(dir, "brain.config.yaml"),
+            'command: ["node", "--test"]',
+            'command: ["nonexistent.cmd"]',
+          );
         },
       );
     },
@@ -361,16 +359,10 @@ describe("gate hardening", () => {
   it("6a. ignores working-tree edits to brain.config.yaml test.command and runs the baseline command", async () => {
     await withGitFixture(
       async (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        fs.writeFileSync(
-          cfgPath,
-          fs
-            .readFileSync(cfgPath, "utf8")
-            .replace(
-              'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
-              'command: ["node", "-e", "process.exit(0)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
+          'command: ["node", "-e", "process.exit(0)"]',
         );
         fs.appendFileSync(
           path.join(dir, "src", "billing", "webhook.ts"),
@@ -378,6 +370,12 @@ describe("gate hardening", () => {
           "utf8",
         );
         writeRealIntent(dir, ["brain.config.yaml", "src/billing/webhook.ts"]);
+        assert.equal(
+          git(dir, ["diff", "--name-only"])
+            .split(/\r?\n/)
+            .includes("brain.config.yaml"),
+          true,
+        );
 
         const result = await runGate(dir);
         assert.equal(result.ok, false);
@@ -388,16 +386,10 @@ describe("gate hardening", () => {
         }
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        fs.writeFileSync(
-          cfgPath,
-          fs
-            .readFileSync(cfgPath, "utf8")
-            .replace(
-              'command: ["node", "--test"]',
-              'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "console.error(\'baseline-main-fail\'); process.exit(1)"]',
         );
       },
     );
@@ -406,21 +398,15 @@ describe("gate hardening", () => {
   it("6b. ignores a declared working-tree edit weakening an invariant and runs the baseline invariant", async () => {
     await withGitFixture(
       async (dir) => {
-        const invPath = path.join(
-          dir,
-          ".brain",
-          "invariants",
-          "no-double-charge.yaml",
-        );
-        fs.writeFileSync(
-          invPath,
-          fs
-            .readFileSync(invPath, "utf8")
-            .replace(
-              'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
-              'command: ["node", "-e", "process.exit(0)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(
+            dir,
+            ".brain",
+            "invariants",
+            "no-double-charge.yaml",
+          ),
+          'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
+          'command: ["node", "-e", "process.exit(0)"]',
         );
         fs.appendFileSync(
           path.join(dir, "src", "billing", "webhook.ts"),
@@ -431,6 +417,12 @@ describe("gate hardening", () => {
           ".brain/invariants/no-double-charge.yaml",
           "src/billing/webhook.ts",
         ]);
+        assert.equal(
+          git(dir, ["diff", "--name-only"])
+            .split(/\r?\n/)
+            .includes(".brain/invariants/no-double-charge.yaml"),
+          true,
+        );
 
         const result = await runGate(dir);
         assert.equal(result.ok, false);
@@ -444,21 +436,15 @@ describe("gate hardening", () => {
         }
       },
       (dir) => {
-        const invPath = path.join(
-          dir,
-          ".brain",
-          "invariants",
-          "no-double-charge.yaml",
-        );
-        fs.writeFileSync(
-          invPath,
-          fs
-            .readFileSync(invPath, "utf8")
-            .replace(
-              'command: ["node", "--test", "src/billing/webhook.test.ts"]',
-              'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(
+            dir,
+            ".brain",
+            "invariants",
+            "no-double-charge.yaml",
+          ),
+          'command: ["node", "--test", "src/billing/webhook.test.ts"]',
+          'command: ["node", "-e", "console.error(\'baseline-inv-fail\'); process.exit(1)"]',
         );
       },
     );

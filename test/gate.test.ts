@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { StampSchema } from "../src/config.js";
 import { runGate } from "../src/gate/run.js";
 import { saveIntent } from "../src/intent/load.js";
+import { replaceInFile } from "./helpers.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -229,14 +230,11 @@ describe("gate runner", () => {
         });
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
-            'command: ["node", "--test"]',
-            'command: ["definitely-not-a-real-program"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["definitely-not-a-real-program"]',
+        );
       },
     );
   });
@@ -254,14 +252,11 @@ describe("gate runner", () => {
         }
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
-            'command: ["node", "--test"]',
-            'command: ["node", "-e", "process.exit(1)"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "process.exit(1)"]',
+        );
       },
     );
 
@@ -280,14 +275,11 @@ describe("gate runner", () => {
         }
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        const cfg = fs
-          .readFileSync(cfgPath, "utf8")
-          .replace(
-            'command: ["node", "--test"]',
-            'command: ["node", "-e", "console.error(\'main-test-failed\'); process.exit(1)"]',
-          );
-        fs.writeFileSync(cfgPath, cfg, "utf8");
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "console.error(\'main-test-failed\'); process.exit(1)"]',
+        );
       },
     );
 
@@ -308,19 +300,11 @@ describe("gate runner", () => {
         }
       },
       (dir) => {
-        const invPath = path.join(
-          dir,
-          ".brain",
-          "invariants",
-          "no-double-charge.yaml",
+        replaceInFile(
+          path.join(dir, ".brain", "invariants", "no-double-charge.yaml"),
+          'command: ["node", "--test", "src/billing/webhook.test.ts"]',
+          'command: ["node", "-e", "console.error(\'boom\'); process.exit(1)"]',
         );
-        const inv = fs
-          .readFileSync(invPath, "utf8")
-          .replace(
-            'command: ["node", "--test", "src/billing/webhook.test.ts"]',
-            'command: ["node", "-e", "console.error(\'boom\'); process.exit(1)"]',
-          );
-        fs.writeFileSync(invPath, inv, "utf8");
       },
     );
   });
@@ -391,32 +375,15 @@ describe("gate runner", () => {
         }
       },
       (dir) => {
-        const invPath = path.join(
-          dir,
-          ".brain",
-          "invariants",
-          "no-double-charge.yaml",
+        replaceInFile(
+          path.join(dir, ".brain", "invariants", "no-double-charge.yaml"),
+          'command: ["node", "--test", "src/billing/webhook.test.ts"]',
+          'command: ["node", "-e", "console.error(\'inv-boom\'); process.exit(1)"]',
         );
-        fs.writeFileSync(
-          invPath,
-          fs
-            .readFileSync(invPath, "utf8")
-            .replace(
-              'command: ["node", "--test", "src/billing/webhook.test.ts"]',
-              'command: ["node", "-e", "console.error(\'inv-boom\'); process.exit(1)"]',
-            ),
-          "utf8",
-        );
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        fs.writeFileSync(
-          cfgPath,
-          fs
-            .readFileSync(cfgPath, "utf8")
-            .replace(
-              'command: ["node", "--test"]',
-              'command: ["node", "-e", "console.error(\'main-boom\'); process.exit(1)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "console.error(\'main-boom\'); process.exit(1)"]',
         );
       },
     );
@@ -485,16 +452,10 @@ describe("gate runner", () => {
         assert.equal(fs.readFileSync(stampPath, "utf8"), fakeStamp);
       },
       (dir) => {
-        const cfgPath = path.join(dir, "brain.config.yaml");
-        fs.writeFileSync(
-          cfgPath,
-          fs
-            .readFileSync(cfgPath, "utf8")
-            .replace(
-              'command: ["node", "--test"]',
-              'command: ["node", "-e", "console.error(\'nope\'); process.exit(1)"]',
-            ),
-          "utf8",
+        replaceInFile(
+          path.join(dir, "brain.config.yaml"),
+          'command: ["node", "--test"]',
+          'command: ["node", "-e", "console.error(\'nope\'); process.exit(1)"]',
         );
       },
     );
