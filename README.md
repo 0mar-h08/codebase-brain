@@ -2,7 +2,7 @@
 Codebase Brain sits between a coding agent and a git repo: the agent writes code, and the brain decides whether it may be called done.
 No LLM, TypeScript only — a local CLI, stdio MCP server, and GitHub Action that deterministically checks intent, scope, duplicates, invariants, and tests.
 ## Install
-Requires Node.js 22.13+ (Node 22 LTS recommended; CI uses Node 22) and `git`. Not published to npm:
+Requires Node.js 22.18+ (earlier 22.x releases are not tested) and `git`. Not published to npm:
 ```bash
 git clone https://github.com/0mar-h08/codebase-brain.git
 cd codebase-brain

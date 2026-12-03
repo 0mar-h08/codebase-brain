@@ -77,7 +77,7 @@ describe(".github/workflows/ci.yml", () => {
       "windows-latest",
       "macos-latest",
     ]);
-    assert.deepEqual(testJob.strategy?.matrix?.node, ["22.13.0", "22"]);
+    assert.deepEqual(testJob.strategy?.matrix?.node, ["22.18.0", "22"]);
   });
 
   it("uses only checkout@v4 and setup-node@v4, disables persist-credentials, and runs npm ci then npm test", () => {
