@@ -12,7 +12,7 @@ npm run build
 Below, `brain` means `node <path>/dist/src/cli.js` (or run `npm link` for a global `brain` command).
 ## See it work in 2 minutes
 Copy `test/fixtures/billing-webhook` to a new folder, run `git init -b main`, `git add -A`, `git commit -m baseline`, and run `brain check` — it exits `1` with `{"ok":false,"code":"intent_missing"}`.
-Now add a valid intent file under `.brain/intents/` scoping `src/billing/webhook.ts` and edit `src/auth/session.ts`.
+Now save the [Intent file example](docs/REFERENCE.md#intent-file-example) under `.brain/intents/` (scoping `src/billing/webhook.ts`) and edit `src/auth/session.ts`.
 Running `brain check` again exits `1` with `{"ok":false,"code":"undeclared_file","file":"src/auth/session.ts"}`.
 Revert `src/auth/session.ts` so only the intent and scoped file change, and `brain check` exits `0` (`PASS`).
 ## Set up your repo
@@ -39,8 +39,15 @@ severity: block
 ```json
 {"mcpServers":{"codebase-brain":{"command":"node","args":["/path/to/codebase-brain/dist/src/cli.js","mcp"]}}}
 ```
-- **Claude Code** (not tested by the authors): put that JSON in `.mcp.json` at the target repo root; `brain mcp` uses its current directory as the repo root.
-- **Cursor** (not tested by the authors): put that same JSON in `.cursor/mcp.json` at the target repo root; there is no `--repo` flag.
+Tested with the Antigravity App (config in [docs/REFERENCE.md](docs/REFERENCE.md#antigravity)). Claude Code, Cursor and Codex: same server, not tested by the authors.
+### Tell your agent
+```text
+Before editing code, call get_task_context, then declare_intent with a short id (lowercase words and hyphens), the exact files you will change, and concrete must_be_true and must_remain_false sentences.
+Before writing a file, call record_write. If a tool refuses, stop; call widen_scope only for a file you truly need.
+When finished, call request_done. Do not say the work is done until it returns ok:true; if it returns a code, fix only that and call again.
+Never run the tests yourself as proof; the brain runs them.
+```
+Agents only use the tools if told to, so put this in your agent's rules or instructions. CI is the real lock; the local tools are a convenience.
 ## CI
 ```yaml
 name: Codebase Brain
@@ -57,6 +64,8 @@ jobs:
 - Never use `pull_request_target`; this Action runs repo tests from the PR and requires `pull_request`.
 - Fork pull requests cannot post the comment, but the gate still runs and blocks.
 - Pin `0mar-h08/codebase-brain@<full-commit-sha>` for production; config and invariants are read from the baseline.
+- A red check blocks nothing unless you require it: in your repo go to Settings, then Rules, then Rulesets, and require a pull request and the status check named brain.
+- Anyone who can edit .github/workflows in a pull request can change the workflow that runs the gate; protect that folder with required review.
 ## When it blocks you
 | Code | Meaning |
 | --- | --- |

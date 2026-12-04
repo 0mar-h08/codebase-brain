@@ -1,6 +1,6 @@
 # Codebase Brain Reference
 
-This document holds the full reference for [README.md](../README.md): optional configuration, patterns, MCP tools, CLI commands, error codes, gate order, baseline rules, and known limits.
+This document holds the full reference for [README.md](../README.md): optional configuration, patterns, intent file examples, MCP tools, Antigravity and client setup, CLI commands, error codes, gate order, baseline rules, and known limits.
 
 ## Optional config fields and patterns
 
@@ -48,6 +48,25 @@ exemplars:
   - src/lib/errors.ts
 ```
 
+## Intent file example
+
+Save an intent file at `.brain/intents/<id>.yaml` (the filename must match `id`). Scope entries are exact file paths with no patterns.
+
+Example for the `test/fixtures/billing-webhook` sample (save as `.brain/intents/webhook-idempotency.yaml`):
+
+```yaml
+id: webhook-idempotency
+scope:
+  - src/billing/webhook.ts
+must_be_true:
+  - handleBillingWebhook returns charged false when event.id is already in processedEventIds.
+must_remain_false:
+  - Calling handleBillingWebhook twice with the same event.id invokes charge more than 1 time.
+linked_invariants:
+  - no-double-charge
+status: active
+```
+
 ## MCP tools
 
 The stdio MCP server (`brain mcp`) exposes six tools:
@@ -65,6 +84,44 @@ The stdio MCP server (`brain mcp`) exposes six tools:
 
 If you ran `npm link` in the cloned repository (supported by `"bin": { "brain": "./dist/src/cli.js" }` in `package.json`), your MCP config can use `"command": "brain"` and `"args": ["mcp"]` instead of invoking `node` with the full path to `dist/src/cli.js`.
 
+## Antigravity
+
+Codebase Brain's MCP server has been tested with the Antigravity App.
+
+1. Open **Settings**, then **Customizations**, then **Installed MCP Servers**, then **Open MCP Config**.
+2. Add the `codebase-brain` server entry:
+
+```json
+{
+  "mcpServers": {
+    "codebase-brain": {
+      "command": "node",
+      "args": ["/path/to/codebase-brain/dist/src/cli.js", "mcp"],
+      "cwd": "/path/to/repo-to-guard",
+      "timeoutSeconds": 600
+    }
+  }
+}
+```
+
+- **`cwd`**: set this to the repo to guard — `brain mcp` uses its start folder as the repo root and has no `--repo` flag.
+- **`timeoutSeconds: 600`**: `request_done` runs your tests and a tool call has a default time limit.
+- **Ask mode**: tools run in Ask mode, so approve each call.
+
+### Other clients (not tested by the authors)
+
+- **Claude Code**: put the MCP JSON from [README.md](../README.md) in `.mcp.json` at the target repo root.
+- **Cursor**: put that same JSON in `.cursor/mcp.json` at the target repo root.
+
+### Codex (not tested)
+
+```toml
+[mcp_servers.codebase-brain]
+command = "node"
+args = ["/path/to/codebase-brain/dist/src/cli.js", "mcp"]
+cwd = "/path/to/repo-to-guard"
+```
+
 ## CLI commands and exit codes
 
 - `brain index [--rebuild]` — Build or incrementally update `.brain/cache/index.sqlite` and print JSON counts (`indexed`, `skipped`, `removed`); `--rebuild` deletes and recreates the database first.
@@ -79,7 +136,7 @@ Exit codes: `0` pass (or command succeeded), `1` gate failure (`brain check`), `
 
 | Code | Meaning |
 | --- | --- |
-| `config_invalid` | Missing or invalid config, intent/invariant/pattern/session schema error, git failure, or invalid MCP tool arguments. |
+| `config_invalid` | Missing or invalid config, intent/invariant/pattern/session schema error, git failure, or invalid MCP tool arguments. Note: `declare_intent` also returns `config_invalid` when a scope path matches `scope.deny`, with the error text `"Path matches scope.deny"`. |
 | `intent_missing` | No active session and not exactly one non-deleted intent file in the diff, or the session's intent file is missing from the diff. |
 | `vague_intent` | An intent sentence has fewer than 6 words, matches a banned vague phrase, or lacks a concrete scope identifier, number, or quoted literal. |
 | `undeclared_file` | A changed, added, or deleted file matches `scope.deny` or is outside the declared files and intent file (also returned by `record_write`). |
@@ -116,10 +173,12 @@ In GitHub Actions, set `persist-credentials: false` on `actions/checkout` so the
 ## Known limits
 
 - The vague-intent check is deterministic and has false positives (for example, valid short sentences under 6 words or sentences without a matching identifier, number, or quoted literal).
+- The vague-intent check tests that sentences are concrete, not that they are true.
+- The local tools only work if the agent calls them; the CI gate does not depend on that.
 - Context retrieval (`get_task_context` and `find_existing`) uses exact keyword token matching with no stemming, so `no_context` can happen when wording does not share stems with file paths or exports.
 - Duplicate detection collapses property names on non-imported objects to a placeholder and only compares changed functions against the baseline, not two newly added functions in the same diff against each other.
 - Depends on TypeScript 6 (`typescript` ^6.0.3) because TypeScript 7 has no programmatic compiler API.
 - `node:sqlite` is experimental in Node 22 and can print an `ExperimentalWarning` to stderr (stdout remains clean JSON / JSON-RPC).
 - On Windows, `npm`, `npx`, `pnpm`, `yarn`, `.cmd`, and `.bat` test commands run through `cmd.exe` after rejecting arguments containing unsafe characters (`&|<>^%"\r\n`).
 - Pass stamps are keyed to the `HEAD` commit SHA (`.brain/cache/stamps/<sha>.json`), so local uncommitted edits at the same `HEAD` overwrite the same stamp file.
-- Verified on Windows locally and on GitHub's ubuntu-latest runners (a real pull request passed, was blocked, and had its comment updated in place). macOS has not been tested.
+- CI runs the full test suite on Ubuntu, Windows and macOS with Node 22.18.0 and the latest Node 22, and the Action has run on ubuntu-latest in real pull requests. Other Node versions are untested.

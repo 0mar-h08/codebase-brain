@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
+  IntentSchema,
   InvariantSchema,
   parseConfigYaml,
   PatternSchema,
@@ -70,18 +71,18 @@ describe("README.md and docs/REFERENCE.md", () => {
   const readmeBlocks = extractFencedCodeBlocks(readme);
   const referenceBlocks = extractFencedCodeBlocks(reference);
 
-  it("README.md is at most 75 lines, at most 650 words, shorter than SPEC.md, and links to docs/REFERENCE.md", () => {
+  it("README.md is at most 85 lines, at most 750 words, shorter than SPEC.md, and links to docs/REFERENCE.md", () => {
     const readmeLines = countLines(readme);
     const readmeWords = countWords(readme);
     const specWords = countWords(spec);
 
     assert.ok(
-      readmeLines <= 75,
-      `Expected README (${readmeLines} lines) to be at most 75 lines`,
+      readmeLines <= 85,
+      `Expected README (${readmeLines} lines) to be at most 85 lines`,
     );
     assert.ok(
-      readmeWords <= 650,
-      `Expected README (${readmeWords} words) to be at most 650 words`,
+      readmeWords <= 750,
+      `Expected README (${readmeWords} words) to be at most 750 words`,
     );
     assert.ok(
       readmeWords < specWords,
@@ -152,11 +153,30 @@ describe("README.md and docs/REFERENCE.md", () => {
       `Pattern example failed validation: ${patternParsed.success ? "" : patternParsed.error.message}`,
     );
 
+    const intentBlock = referenceBlocks.find(
+      (b) =>
+        (b.lang === "yaml" || b.lang === "yml") &&
+        b.content.includes("must_be_true:"),
+    );
+    assert.ok(
+      intentBlock,
+      'Expected a YAML intent example block in docs/REFERENCE.md containing "must_be_true:"',
+    );
+    const intentParsed = IntentSchema.safeParse(parseYaml(intentBlock.content));
+    assert.equal(
+      intentParsed.success,
+      true,
+      `Intent example failed validation: ${intentParsed.success ? "" : intentParsed.error.message}`,
+    );
+
     const allJsonBlocks = [
       ...readmeBlocks.filter((b) => b.lang === "json"),
       ...referenceBlocks.filter((b) => b.lang === "json"),
     ];
-    assert.ok(allJsonBlocks.length >= 1, "Expected at least one JSON block");
+    assert.ok(
+      allJsonBlocks.length >= 2,
+      "Expected JSON blocks in README.md and docs/REFERENCE.md",
+    );
     for (const block of allJsonBlocks) {
       assert.doesNotThrow(
         () => JSON.parse(block.content),
@@ -245,6 +265,38 @@ describe("README.md and docs/REFERENCE.md", () => {
         `README.md + docs/REFERENCE.md must document code "${code}"`,
       );
     }
+
+    const tellIndex = readme.indexOf("Tell your agent");
+    assert.ok(
+      tellIndex >= 0,
+      'README.md must contain a "Tell your agent" block',
+    );
+    const tellBlocks = extractFencedCodeBlocks(readme.slice(tellIndex));
+    assert.ok(
+      tellBlocks.length >= 1,
+      'Expected a fenced block under "Tell your agent" in README.md',
+    );
+    const tellBlock = tellBlocks[0].content;
+    for (const requiredTool of [
+      "get_task_context",
+      "declare_intent",
+      "record_write",
+      "request_done",
+    ]) {
+      assert.ok(
+        tellBlock.includes(requiredTool),
+        `README.md "Tell your agent" block must mention "${requiredTool}"`,
+      );
+    }
+
+    assert.ok(
+      readme.includes("Rulesets"),
+      'README.md must contain the word "Rulesets"',
+    );
+    assert.ok(
+      reference.includes("Path matches scope.deny"),
+      'docs/REFERENCE.md must contain "Path matches scope.deny"',
+    );
   });
 
   it("contains no placeholder or npm-install strings in README.md or docs/REFERENCE.md", () => {
