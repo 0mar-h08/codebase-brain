@@ -9,7 +9,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { SessionSchema, StampSchema } from "../src/config.js";
-import { replaceInFile } from "./helpers.js";
+import { childEnv, clearCiEnv, replaceInFile } from "./helpers.js";
+
+clearCiEnv();
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -30,20 +32,11 @@ function git(dir: string, args: readonly string[]): string {
     ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
     {
       cwd: dir,
+      env: childEnv(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   ).trim();
-}
-
-function buildChildEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== "NODE_TEST_CONTEXT") {
-      env[key] = value;
-    }
-  }
-  return env;
 }
 
 async function withGitFixture(
@@ -78,7 +71,7 @@ async function withMcpClient(
     command: process.execPath,
     args: [cliPath, "mcp"],
     cwd,
-    env: buildChildEnv(),
+    env: childEnv(),
     stderr: "pipe",
   });
   const client = new Client(
@@ -553,7 +546,7 @@ describe("MCP stdio server", () => {
         const child = spawn(process.execPath, [cliPath, "mcp"], {
           cwd: dir,
           shell: false,
-          env: buildChildEnv(),
+          env: childEnv(),
           stdio: ["pipe", "pipe", "pipe"],
           windowsHide: true,
         });

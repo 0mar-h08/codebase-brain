@@ -1,5 +1,51 @@
 import fs from "node:fs";
 
+export const CI_ENV_VARS = [
+  "GITHUB_API_URL",
+  "GITHUB_BASE_REF",
+  "GITHUB_EVENT_PATH",
+  "GITHUB_REF",
+  "GITHUB_REPOSITORY",
+  "GITHUB_SHA",
+  "GITHUB_TOKEN",
+] as const;
+
+const CHILD_EXCLUDED_ENV_VARS = new Set<string>([
+  ...CI_ENV_VARS,
+  "NODE_TEST_CONTEXT",
+]);
+
+export function clearCiEnv(): void {
+  for (const key of CI_ENV_VARS) {
+    delete process.env[key];
+  }
+}
+
+export function childEnv(
+  extra?: Record<string, string | undefined>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) {
+      continue;
+    }
+    const normalized = process.platform === "win32" ? key.toUpperCase() : key;
+    if (!CHILD_EXCLUDED_ENV_VARS.has(normalized)) {
+      env[key] = value;
+    }
+  }
+  if (extra !== undefined) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value === undefined) {
+        delete env[key];
+      } else {
+        env[key] = value;
+      }
+    }
+  }
+  return env;
+}
+
 function countMatches(
   text: string,
   from: string | RegExp,

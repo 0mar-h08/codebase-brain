@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
@@ -12,6 +12,7 @@ import {
   COMMENT_MARKER,
   postComment,
 } from "../src/github/comment.js";
+import { CI_ENV_VARS, childEnv, clearCiEnv } from "./helpers.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -89,26 +90,9 @@ function runCommentCli(
   extraEnv: Record<string, string | undefined>,
 ): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
-    delete env.GITHUB_EVENT_PATH;
-    delete env.GITHUB_REF;
-    delete env.GITHUB_SHA;
-    delete env.GITHUB_REPOSITORY;
-    delete env.GITHUB_API_URL;
-    delete env.GITHUB_TOKEN;
-
-    for (const [k, v] of Object.entries(extraEnv)) {
-      if (v === undefined) {
-        delete env[k];
-      } else {
-        env[k] = v;
-      }
-    }
-
     const child = spawn(process.execPath, [commentScriptPath, ...args], {
       shell: false,
-      env,
+      env: childEnv(extraEnv),
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -129,6 +113,25 @@ function runCommentCli(
 }
 
 describe("GitHub PR comment and Action", () => {
+  const savedCiEnv = new Map<string, string | undefined>();
+
+  before(() => {
+    for (const key of CI_ENV_VARS) {
+      savedCiEnv.set(key, process.env[key]);
+    }
+    clearCiEnv();
+  });
+
+  after(() => {
+    for (const [key, value] of savedCiEnv) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
   it("1. buildComment produces the exact pass comment body with 7-char sha", () => {
     const body = buildComment(
       {

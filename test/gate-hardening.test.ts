@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { runGate } from "../src/gate/run.js";
 import { runTestCommand } from "../src/gate/tests.js";
 import { saveIntent } from "../src/intent/load.js";
-import { replaceInFile } from "./helpers.js";
+import { childEnv, clearCiEnv, replaceInFile } from "./helpers.js";
+
+clearCiEnv();
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -28,6 +30,7 @@ function git(dir: string, args: readonly string[]): string {
     ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
     {
       cwd: dir,
+      env: childEnv(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     },
