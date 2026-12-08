@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { StampSchema } from "../src/config.js";
 import { runGate } from "../src/gate/run.js";
 import { saveIntent } from "../src/intent/load.js";
-import { replaceInFile } from "./helpers.js";
+import { childEnv, clearCiEnv, replaceInFile } from "./helpers.js";
+
+clearCiEnv();
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -28,6 +30,7 @@ function git(dir: string, args: readonly string[]): string {
     ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
     {
       cwd: dir,
+      env: childEnv(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -619,5 +622,60 @@ describe("gate runner", () => {
         fs.rmSync(path.join(dir, "brain.config.yaml"));
       },
     );
+  });
+
+  it("returns config_invalid mentioning the base ref when GITHUB_BASE_REF points to a missing branch", async () => {
+    const prevBaseRef = process.env.GITHUB_BASE_REF;
+    process.env.GITHUB_BASE_REF = "master";
+    try {
+      await withGitFixture(async (dir) => {
+        makeSmallWebhookEdit(dir);
+        writeRealIntent(dir, ["src/billing/webhook.ts"]);
+
+        const result = await runGate(dir);
+        assert.equal(result.ok, false);
+        if (!result.ok) {
+          assert.equal(result.code, "config_invalid");
+          if (result.code === "config_invalid") {
+            assert.match(result.error, /base ref.*master/i);
+          }
+        }
+      });
+    } finally {
+      if (prevBaseRef === undefined) {
+        delete process.env.GITHUB_BASE_REF;
+      } else {
+        process.env.GITHUB_BASE_REF = prevBaseRef;
+      }
+    }
+  });
+
+  it("treats empty GITHUB_BASE_REF as local mode and passes a valid local diff", async () => {
+    const prevBaseRef = process.env.GITHUB_BASE_REF;
+    process.env.GITHUB_BASE_REF = "";
+    try {
+      await withGitFixture(async (dir) => {
+        makeSmallWebhookEdit(dir);
+        writeRealIntent(dir, ["src/billing/webhook.ts"]);
+
+        const result = await runGate(dir);
+        assert.deepEqual(result, {
+          ok: true,
+          summary: {
+            intent:
+              "A second delivery of the same event id does not create a second charge.",
+            files: ".brain/intents/pay-webhook-retry.yaml, src/billing/webhook.ts",
+            copies: "none",
+            tests: "node --test passed",
+          },
+        });
+      });
+    } finally {
+      if (prevBaseRef === undefined) {
+        delete process.env.GITHUB_BASE_REF;
+      } else {
+        process.env.GITHUB_BASE_REF = prevBaseRef;
+      }
+    }
   });
 });

@@ -80,3 +80,4 @@ jobs:
 
 Fix that one thing and call request_done (or run brain check) again.
 More: [docs/REFERENCE.md](docs/REFERENCE.md)
+License: MIT (see LICENSE).

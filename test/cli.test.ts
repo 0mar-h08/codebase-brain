@@ -6,7 +6,9 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { saveIntent } from "../src/intent/load.js";
-import { replaceInFile } from "./helpers.js";
+import { childEnv, clearCiEnv, replaceInFile } from "./helpers.js";
+
+clearCiEnv();
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot =
@@ -27,6 +29,7 @@ function git(dir: string, args: readonly string[]): string {
     ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
     {
       cwd: dir,
+      env: childEnv(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -64,13 +67,10 @@ interface CliRunResult {
 
 function runCli(cwd: string, args: readonly string[]): Promise<CliRunResult> {
   return new Promise((resolve, reject) => {
-    const childEnv: NodeJS.ProcessEnv = { ...process.env };
-    delete childEnv.NODE_TEST_CONTEXT;
-
     const child = spawn(process.execPath, [cliPath, ...args], {
       cwd,
       shell: false,
-      env: childEnv,
+      env: childEnv(),
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

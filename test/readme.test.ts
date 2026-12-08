@@ -20,6 +20,7 @@ const repoRoot =
 const readmePath = path.join(repoRoot, "README.md");
 const referencePath = path.join(repoRoot, "docs", "REFERENCE.md");
 const specPath = path.join(repoRoot, "SPEC.md");
+const licensePath = path.join(repoRoot, "LICENSE");
 
 interface FencedBlock {
   lang: string;
@@ -320,5 +321,36 @@ describe("README.md and docs/REFERENCE.md", () => {
         );
       }
     }
+  });
+
+  it("contains no Windows or macOS home-directory paths in README.md or docs/REFERENCE.md", () => {
+    const homeDirPattern = /(?:[A-Za-z]:[\\/]+Users[\\/]+|\/Users\/|\/home\/)/i;
+
+    for (const [label, text] of [
+      ["README.md", readme],
+      ["docs/REFERENCE.md", reference],
+    ] as const) {
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        assert.equal(
+          homeDirPattern.test(lines[i]),
+          false,
+          `${label}:${i + 1} must not contain a home-directory path: ${lines[i]}`,
+        );
+      }
+    }
+  });
+
+  it("includes an MIT LICENSE file with the expected copyright line", () => {
+    assert.equal(fs.existsSync(licensePath), true, "LICENSE must exist");
+    const license = fs.readFileSync(licensePath, "utf8");
+    assert.ok(
+      license.startsWith("MIT License"),
+      'LICENSE must begin with "MIT License"',
+    );
+    assert.ok(
+      license.includes("Copyright (c) 2026 0mar-h08"),
+      'LICENSE must contain "Copyright (c) 2026 0mar-h08"',
+    );
   });
 });
