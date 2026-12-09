@@ -182,3 +182,4 @@ In GitHub Actions, set `persist-credentials: false` on `actions/checkout` so the
 - On Windows, `npm`, `npx`, `pnpm`, `yarn`, `.cmd`, and `.bat` test commands run through `cmd.exe` after rejecting arguments containing unsafe characters (`&|<>^%"\r\n`).
 - Pass stamps are keyed to the `HEAD` commit SHA (`.brain/cache/stamps/<sha>.json`), so local uncommitted edits at the same `HEAD` overwrite the same stamp file.
 - CI runs the full test suite on Ubuntu, Windows and macOS with Node 22.18.0 and the latest Node 22, and the Action has run on ubuntu-latest in real pull requests. Other Node versions are untested.
+- Self-hosted runners must be recent enough to run Node 24 JavaScript actions (runner v2.327.1 or newer).

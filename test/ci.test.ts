@@ -80,28 +80,62 @@ describe(".github/workflows/ci.yml", () => {
     assert.deepEqual(testJob.strategy?.matrix?.node, ["22.18.0", "22"]);
   });
 
-  it("uses only checkout@v4 and setup-node@v4, disables persist-credentials, and runs npm ci then npm test", () => {
+  it("pins checkout and setup-node to commit SHAs with version comments, disables persist-credentials, and runs npm ci then npm test", () => {
     const steps = workflow.jobs?.test?.steps;
     assert.ok(Array.isArray(steps), "Expected jobs.test.steps to be an array");
 
-    const allowedUses = new Set([
-      "actions/checkout@v4",
-      "actions/setup-node@v4",
-    ]);
+    const pinnedUsesPattern = /^actions\/(checkout|setup-node)@[0-9a-f]{40}$/;
+    const expectedCheckout =
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+    const expectedSetupNode =
+      "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+    const allowedUses = new Set([expectedCheckout, expectedSetupNode]);
+
     const usesSteps = steps.filter((step) => step.uses !== undefined);
     assert.ok(usesSteps.length > 0, "Expected at least one step with uses");
     for (const step of usesSteps) {
+      assert.equal(
+        typeof step.uses,
+        "string",
+        `Expected string uses value: ${String(step.uses)}`,
+      );
+      assert.match(
+        step.uses as string,
+        pinnedUsesPattern,
+        `Expected SHA-pinned action reference: ${String(step.uses)}`,
+      );
       assert.ok(
-        typeof step.uses === "string" && allowedUses.has(step.uses),
+        allowedUses.has(step.uses as string),
         `Unexpected uses value: ${String(step.uses)}`,
       );
     }
 
+    const usesLines = raw
+      .split(/\r?\n/)
+      .filter((line) => /^\s*(?:-\s*)?uses:/.test(line));
+    assert.equal(
+      usesLines.length,
+      usesSteps.length,
+      "Expected one raw uses: line per uses step",
+    );
+    for (const line of usesLines) {
+      assert.match(
+        line,
+        /uses:\s+actions\/(checkout|setup-node)@[0-9a-f]{40}\s+# v\S+/,
+        `Expected # v version comment on uses line: ${line}`,
+      );
+    }
+
     const checkoutSteps = steps.filter(
-      (step) => step.uses === "actions/checkout@v4",
+      (step) => step.uses === expectedCheckout,
     );
     assert.equal(checkoutSteps.length, 1, "Expected one checkout step");
     assert.strictEqual(checkoutSteps[0].with?.["persist-credentials"], false);
+
+    const setupNodeSteps = steps.filter(
+      (step) => step.uses === expectedSetupNode,
+    );
+    assert.equal(setupNodeSteps.length, 1, "Expected one setup-node step");
 
     const runSteps = steps
       .filter((step) => step.run !== undefined)
