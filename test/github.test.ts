@@ -749,8 +749,33 @@ describe("GitHub PR comment and Action", () => {
     const steps = parsed.runs?.steps ?? [];
     assert.equal(steps.length, 3);
 
-    // Step 1: actions/setup-node@v4 with node-version 22
-    assert.equal(steps[0].uses, "actions/setup-node@v4");
+    // Step 1: SHA-pinned actions/setup-node with version comment and node-version 22
+    const pinnedUsesPattern = /^actions\/(checkout|setup-node)@[0-9a-f]{40}$/;
+    const expectedSetupNode =
+      "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+    const usesSteps = steps.filter((step) => step.uses !== undefined);
+    assert.equal(usesSteps.length, 1);
+    for (const step of usesSteps) {
+      assert.match(
+        step.uses ?? "",
+        pinnedUsesPattern,
+        `Expected SHA-pinned action reference: ${String(step.uses)}`,
+      );
+    }
+
+    const usesLines = rawYaml
+      .split(/\r?\n/)
+      .filter((line) => /^\s*(?:-\s*)?uses:/.test(line));
+    assert.equal(usesLines.length, usesSteps.length);
+    for (const line of usesLines) {
+      assert.match(
+        line,
+        /uses:\s+actions\/(checkout|setup-node)@[0-9a-f]{40}\s+# v\S+/,
+        `Expected # v version comment on uses line: ${line}`,
+      );
+    }
+
+    assert.equal(steps[0].uses, expectedSetupNode);
     assert.equal(String(steps[0].with?.["node-version"]), "22");
 
     // Step 2: bash build step using --prefix with github.action_path
