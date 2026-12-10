@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: 0mar-h08/codebase-brain@master
+      - uses: 0mar-h08/codebase-brain@v1.0.0
 ```
 - Never use `pull_request_target`; this Action runs repo tests from the PR and requires `pull_request`.
 - Fork pull requests cannot post the comment, but the gate still runs and blocks.
@@ -80,4 +80,5 @@ jobs:
 
 Fix that one thing and call request_done (or run brain check) again.
 More: [docs/REFERENCE.md](docs/REFERENCE.md)
+Security: see SECURITY.md.
 License: MIT (see LICENSE).
