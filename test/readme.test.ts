@@ -21,6 +21,7 @@ const readmePath = path.join(repoRoot, "README.md");
 const referencePath = path.join(repoRoot, "docs", "REFERENCE.md");
 const specPath = path.join(repoRoot, "SPEC.md");
 const licensePath = path.join(repoRoot, "LICENSE");
+const ciWorkflowPath = path.join(repoRoot, ".github", "workflows", "ci.yml");
 
 interface FencedBlock {
   lang: string;
@@ -72,18 +73,18 @@ describe("README.md and docs/REFERENCE.md", () => {
   const readmeBlocks = extractFencedCodeBlocks(readme);
   const referenceBlocks = extractFencedCodeBlocks(reference);
 
-  it("README.md is at most 85 lines, at most 750 words, shorter than SPEC.md, and links to docs/REFERENCE.md", () => {
+  it("README.md is at most 140 lines, at most 1000 words, shorter than SPEC.md, and links to docs/REFERENCE.md", () => {
     const readmeLines = countLines(readme);
     const readmeWords = countWords(readme);
     const specWords = countWords(spec);
 
     assert.ok(
-      readmeLines <= 85,
-      `Expected README (${readmeLines} lines) to be at most 85 lines`,
+      readmeLines <= 140,
+      `Expected README (${readmeLines} lines) to be at most 140 lines`,
     );
     assert.ok(
-      readmeWords <= 750,
-      `Expected README (${readmeWords} words) to be at most 750 words`,
+      readmeWords <= 1000,
+      `Expected README (${readmeWords} words) to be at most 1000 words`,
     );
     assert.ok(
       readmeWords < specWords,
@@ -214,6 +215,25 @@ describe("README.md and docs/REFERENCE.md", () => {
       false,
       'Workflow block must NOT contain "pull_request_target"',
     );
+
+    const ciWorkflow = fs.readFileSync(ciWorkflowPath, "utf8");
+    const ciCheckoutLine = ciWorkflow
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.includes("actions/checkout"));
+    assert.ok(
+      ciCheckoutLine,
+      "Expected an actions/checkout line in .github/workflows/ci.yml",
+    );
+    const readmeCheckoutLine = workflowBlock.content
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.includes("actions/checkout"));
+    assert.equal(
+      readmeCheckoutLine,
+      ciCheckoutLine,
+      "README workflow actions/checkout line must equal the one in .github/workflows/ci.yml",
+    );
   });
 
   it("documents .brain/cache/ in README.md and all tools, commands, and codes across README.md + docs/REFERENCE.md", () => {
@@ -298,6 +318,47 @@ describe("README.md and docs/REFERENCE.md", () => {
       reference.includes("Path matches scope.deny"),
       'docs/REFERENCE.md must contain "Path matches scope.deny"',
     );
+
+    const requiredReadmeStrings = [
+      "tsconfig.json",
+      "exits non-zero",
+      "admin rights",
+      "alias brain=",
+      "function brain",
+      "dry run",
+      "straight to your default branch",
+      "every file you changed",
+      "quoted literal",
+      "bypass list",
+      '"cwd"',
+      "timeoutSeconds",
+      "list the tools",
+      "not that they are true",
+      ".github/workflows/codebase-brain.yml",
+      "persist-credentials: false",
+      "fetch-depth: 0",
+      "codebase-brain@v1.0.0",
+    ];
+    for (const required of requiredReadmeStrings) {
+      assert.ok(
+        readme.includes(required),
+        `README.md must contain ${JSON.stringify(required)}`,
+      );
+    }
+
+    const forbiddenReadmeStrings = [
+      "actions/checkout@v4",
+      "plati",
+      "C:/Users",
+      "C:\\Users",
+    ];
+    for (const forbidden of forbiddenReadmeStrings) {
+      assert.equal(
+        readme.includes(forbidden),
+        false,
+        `README.md must NOT contain ${JSON.stringify(forbidden)}`,
+      );
+    }
   });
 
   it("contains no placeholder or npm-install strings in README.md or docs/REFERENCE.md", () => {

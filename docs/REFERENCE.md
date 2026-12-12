@@ -67,6 +67,18 @@ linked_invariants:
 status: active
 ```
 
+### Intent rules in detail
+
+- **Minimum length**: every sentence in `must_be_true` and `must_remain_false` must contain at least 6 words (whitespace-separated tokens with at least one letter or digit).
+- **Three accepted anchors**: every sentence must include at least one of:
+  1. A word (at least 3 characters, case-insensitive) matching an identifier — or a camelCase/snake_case word part of an identifier — parsed from a file listed in `scope`.
+  2. A number (for example `0`, `1`, `404`).
+  3. A quoted literal in double or single quotes containing non-whitespace text (for example `"intent_missing"` or `'POST'`).
+- **Banned phrases**: a sentence cannot match (case-insensitive, ignoring trailing `.`, `!`, `?`) any of `"handle edge cases"`, `"handles edge cases"`, `"improve the code"`, `"fix the bug"`, `"make it work"`, `"clean up"`, `"refactor"`, `"add error handling"`, or `"make it better"`.
+- **Exact paths**: `scope` entries must be exact repo-relative file paths with no glob patterns. An existing sibling test file (`*.test.ts` or `*.spec.ts` next to a listed `.ts` file) and the intent file itself are allowed automatically; every other changed, added, or deleted file must be listed in `scope`.
+- **Non-TypeScript files**: identifiers are parsed from scoped files with the TypeScript parser, so non-TypeScript files (YAML, JSON, Markdown, workflows) may not provide usable identifiers — anchor those sentences with a quoted literal or a number.
+- The vague-intent check verifies that sentences are concrete, not that they are true.
+
 ## MCP tools
 
 The stdio MCP server (`brain mcp`) exposes six tools:
@@ -147,6 +159,23 @@ Exit codes: `0` pass (or command succeeded), `1` gate failure (`brain check`), `
 | `widen_refused` | `widen_scope` rejected the file because it is invalid, denied by `scope.deny`, or neither import-connected to declared files nor a sibling test. |
 | `no_context` | `get_task_context` found no valid hints and no indexed non-test files matching the task's keyword tokens. |
 
+## Troubleshooting
+
+One short fix per code:
+
+- `config_invalid`: read the error message and fix YAML or schema errors in `brain.config.yaml` (`test.command` must be an array of strings, such as `["npm", "test"]`, not a single string), `.brain/` YAML files, or `scope.deny` conflicts, and verify `git` is initialized.
+- `intent_missing`: add one active `.brain/intents/<id>.yaml` in the diff (or call `declare_intent`) and ensure it is not deleted or gitignored.
+- `vague_intent`: rewrite the rejected sentence to at least 6 words without a banned phrase, and include one of the three accepted anchors — a word from an identifier in a scope file, a number, or a quoted literal.
+- `undeclared_file`: add the file to `scope` in `.brain/intents/<id>.yaml` (or call `widen_scope` if import-connected), or revert the edit.
+- `duplicate_of`: call the existing baseline function named in `match.file` / `match.name` instead of duplicating it.
+- `invariant_failed`: check the last 40 lines of output for the failing invariant `id`, fix the code so its test passes, and re-run.
+- `tests_failed`: check the last 40 lines of `test.command` output, fix the failing test or code (or timeout), and re-run.
+- `tests_not_run`: make sure `test.command` (or the invariant's `test.command`) is an array whose executable is on `PATH`, avoids shell operators and Windows-unsafe characters (`&|<>^%"`), and can spawn from the repo root.
+- `widen_refused`: only non-denied files that are import-connected to declared files or sibling tests can be widened; re-declare intent with the file in `scope` if needed.
+- `no_context`: pass explicit `hints` file paths to `get_task_context`, or include words from target file paths or exported symbols in `task`.
+
+Note: a test command that runs zero tests typically exits `0` and passes the gate — verify your configured `test.command` actually runs tests and exits non-zero when tests fail or none run.
+
 ## How the gate decides
 
 `request_done` and `brain check` run the same checks in order and stop at the first failure:
@@ -181,5 +210,5 @@ In GitHub Actions, set `persist-credentials: false` on `actions/checkout` so the
 - `node:sqlite` is experimental in Node 22 and can print an `ExperimentalWarning` to stderr (stdout remains clean JSON / JSON-RPC).
 - On Windows, `npm`, `npx`, `pnpm`, `yarn`, `.cmd`, and `.bat` test commands run through `cmd.exe` after rejecting arguments containing unsafe characters (`&|<>^%"\r\n`).
 - Pass stamps are keyed to the `HEAD` commit SHA (`.brain/cache/stamps/<sha>.json`), so local uncommitted edits at the same `HEAD` overwrite the same stamp file.
-- CI runs the full test suite on Ubuntu, Windows and macOS with Node 22.18.0 and the latest Node 22, and the Action has run on ubuntu-latest in real pull requests. Other Node versions are untested.
+- CI runs the full test suite on Ubuntu, Windows and macOS with Node 22.18.0 and the latest Node 22, and the Action has run on ubuntu-latest in real pull requests. Other Node versions (including earlier 22.x releases) are untested.
 - Self-hosted runners must be recent enough to run Node 24 JavaScript actions (runner v2.327.1 or newer).
